@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import taskioLogo from './assets/logo.png'
+import DashboardPage from './DashboardPage.jsx'
+import { API_BASE_URL, apiRequest, ensureCsrfCookie } from './lib/api'
 import './App.css'
 
 const iconPaths = {
@@ -28,39 +31,12 @@ function Icon({ name, size = 20 }) {
   )
 }
 
-function GetStartedLink({ className, iconSize = 16 }) {
-  const [isLoading, setIsLoading] = useState(false)
+function BrandLogo({ className = 'brand-logo' }) {
+  return <img alt="Taskio" className={className} src={taskioLogo} />
+}
 
-  const handleClick = (event) => {
-    if (isLoading) {
-      event.preventDefault()
-      return
-    }
-
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    setIsLoading(true)
-  }
-
-  return (
-    <a
-      aria-busy={isLoading}
-      className={`${className}${isLoading ? ' is-loading' : ''}`}
-      href="/signup"
-      onClick={handleClick}
-    >
-      {isLoading ? (
-        <>
-          <span aria-hidden="true" className="button-spinner" />
-          <span aria-live="polite">Opening sign up...</span>
-        </>
-      ) : (
-        <>
-          Get Started
-          <span className="button-icon"><Icon name="arrow" size={iconSize} /></span>
-        </>
-      )}
-    </a>
-  )
+function GetStartedLink({ className }) {
+  return <a className={`get-started-link ${className}`} href="/signup">Get Started</a>
 }
 
 const boardColumns = [
@@ -150,15 +126,15 @@ function TaskCard({ task }) {
 
 function BoardPreview({ compact = false }) {
   return (
-    <div className={`app-window ${compact ? 'compact-board' : ''}`} role="img" aria-label="TaskFlow Kanban board with tasks in To Do, In Progress, In Review, and Done">
+    <div className={`app-window ${compact ? 'compact-board' : ''}`} role="img" aria-label="Taskio Kanban board with tasks in To Do, In Progress, In Review, and Done">
       <div className="window-top">
         <div className="window-dots"><i /><i /><i /></div>
-        <div className="window-address"><span className="mini-mark">T</span> app.taskflow.com</div>
+        <div className="window-address">app.taskio.com</div>
         <span className="window-more">···</span>
       </div>
       <div className="workspace">
         <aside className="sidebar">
-          <div className="sidebar-brand"><span className="brand-mark small-mark">T</span><span>TaskFlow</span><span className="sidebar-chevron">⌄</span></div>
+          <div className="sidebar-brand"><BrandLogo className="sidebar-brand-logo" /><span className="sidebar-chevron">⌄</span></div>
           <div className="sidebar-section">Workspace</div>
           <div className="side-link">Dashboard</div>
           <div className="side-link selected">Website refresh</div>
@@ -265,7 +241,306 @@ function ProductPreview({ type }) {
   return <MilestonePreview />
 }
 
-function App() {
+function getOAuthErrorNotice() {
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('signed_out') === '1') return 'You have been signed out.'
+
+  const oauthError = params.get('oauth_error')
+  if (!oauthError) return ''
+
+  const provider = params.get('provider') === 'github' ? 'GitHub' : 'Google'
+  const messages = {
+    not_configured: `${provider} sign-in needs credentials configured in the backend .env file.`,
+    email_unverified: `${provider} did not provide a verified email address.`,
+    cancelled: `${provider} sign-in was canceled.`,
+    invalid_state: `${provider} sign-in could not be verified. Please try again.`,
+    failed: `${provider} sign-in could not be completed. Please try again.`,
+  }
+
+  return messages[oauthError] || `${provider} sign-in could not be completed. Please try again.`
+}
+
+function AuthPage({ isSignup, onNavigate }) {
+  const [showPassword, setShowPassword] = useState(false)
+  const [toast, setToast] = useState(() => {
+    const message = getOAuthErrorNotice()
+    return message ? { message, type: 'error' } : null
+  })
+  const [currentUser, setCurrentUser] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const notify = (message, type = 'error') => {
+    setToast(message ? { message, type } : null)
+  }
+
+  useEffect(() => {
+    if (!toast) return undefined
+
+    const timeoutId = window.setTimeout(() => setToast(null), 6000)
+    return () => window.clearTimeout(timeoutId)
+  }, [toast])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const oauthError = params.get('oauth_error')
+    const callbackSucceeded = params.get('auth') === 'success'
+    const signedOut = params.get('signed_out') === '1'
+
+    if (oauthError || callbackSucceeded || signedOut) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${window.location.hash}`,
+      )
+    }
+
+    let active = true
+    apiRequest('/api/user')
+      .then(({ user }) => {
+        if (active && user) window.location.replace('/dashboard')
+      })
+      .catch((error) => {
+        if (!active) return
+        if (error.status === 401) {
+          if (callbackSucceeded) {
+            notify('Sign-in returned from the provider, but the session could not be established. Please try again.')
+          }
+          return
+        }
+        notify(error.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleSwitch = (event, nextPath) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    setShowPassword(false)
+    notify('')
+    onNavigate(event, nextPath)
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const values = Object.fromEntries(formData.entries())
+
+    if (isSignup && values.password !== values.password_confirmation) {
+      notify('Those passwords don’t match. Please try again.')
+      return
+    }
+
+    setIsSubmitting(true)
+
+    try {
+      await ensureCsrfCookie()
+      const response = await apiRequest(isSignup ? '/api/register' : '/api/login', {
+        method: 'POST',
+        body: JSON.stringify(isSignup
+          ? {
+              name: values.name,
+              email: values.email,
+              password: values.password,
+              password_confirmation: values.password_confirmation,
+            }
+          : {
+              email: values.email,
+              password: values.password,
+              remember: formData.has('remember'),
+            }),
+      })
+
+      setCurrentUser(response.user)
+      notify('')
+      window.location.assign('/dashboard')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    setIsSubmitting(true)
+
+    try {
+      await ensureCsrfCookie()
+      await apiRequest('/api/logout', { method: 'POST' })
+      setCurrentUser(null)
+      notify('You have been signed out.', 'success')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const socialLoginUrl = (provider) => {
+    const url = new URL(`${API_BASE_URL}/auth/${provider}/redirect`)
+    url.searchParams.set('mode', isSignup ? 'signup' : 'login')
+    return url.toString()
+  }
+
+  return (
+    <main className={`auth-page${isSignup ? ' is-signup' : ''}`}>
+      {toast && (
+        <div
+          aria-atomic="true"
+          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
+          className={`auth-toast auth-toast-${toast.type}`}
+          role={toast.type === 'error' ? 'alert' : 'status'}
+        >
+          <p>{toast.message}</p>
+          <button aria-label="Dismiss notification" onClick={() => notify('')} type="button">×</button>
+        </div>
+      )}
+      <section className="auth-form-panel" aria-labelledby="auth-title">
+        <div className="auth-form-wrap" key={isSignup ? 'signup-form' : 'login-form'}>
+          <h1 id="auth-title">{isSignup ? 'Make room for great work.' : 'Welcome back.'}</h1>
+          <p className="auth-intro">
+            {isSignup
+              ? 'Bring your projects, people, and plans together in one calm workspace.'
+              : 'Sign in to pick up where your projects left off.'}
+          </p>
+
+          {currentUser ? (
+            <div className="auth-signed-in">
+              <p>Signed in as <strong>{currentUser.email}</strong></p>
+              <button className="auth-submit" disabled={isSubmitting} onClick={handleLogout} type="button">
+                {isSubmitting ? 'Signing out…' : 'Sign out'}
+              </button>
+              <a href="/dashboard">Open dashboard</a>
+            </div>
+          ) : (
+            <>
+              <form className="auth-form" onSubmit={handleSubmit}>
+                {isSignup && (
+                  <label className="auth-field">
+                    <span>Your name</span>
+                    <input autoComplete="name" name="name" placeholder="e.g. Alex Morgan" required />
+                  </label>
+                )}
+                <label className="auth-field">
+                  <span>Email address</span>
+                  <input autoComplete="email" name="email" placeholder="you@company.com" required type="email" />
+                </label>
+                <label className="auth-field">
+                  <span>Password</span>
+                  <span className="auth-password-wrap">
+                    <input
+                      autoComplete={isSignup ? 'new-password' : 'current-password'}
+                      minLength={8}
+                      name="password"
+                      placeholder="At least 8 characters"
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                    />
+                    <button
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="auth-password-toggle"
+                      onClick={() => setShowPassword(!showPassword)}
+                      type="button"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </span>
+                </label>
+                {isSignup && (
+                  <label className="auth-field">
+                    <span>Confirm password</span>
+                    <input
+                      autoComplete="new-password"
+                      minLength={8}
+                      name="password_confirmation"
+                      placeholder="Enter your password again"
+                      required
+                      type={showPassword ? 'text' : 'password'}
+                    />
+                  </label>
+                )}
+                {!isSignup && (
+                  <div className="auth-form-options">
+                    <label className="auth-checkbox"><input name="remember" type="checkbox" /> Remember me</label>
+                    <button
+                      className="auth-forgot"
+                      onClick={() => notify('Password reset is not set up yet.')}
+                      type="button"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                )}
+                <button className="auth-submit" disabled={isSubmitting} type="submit">
+                  {isSubmitting
+                    ? (isSignup ? 'Creating account…' : 'Signing in…')
+                    : (isSignup ? 'Create your workspace' : 'Sign in to Taskio')}
+                </button>
+              </form>
+
+              <div className="auth-divider"><span>or</span></div>
+              <div className="auth-social-buttons">
+                <div className="auth-social-option">
+                  <a
+                    aria-label={isSignup ? 'Sign up with Google' : 'Continue with Google'}
+                    className="auth-provider-button google-provider-button"
+                    href={socialLoginUrl('google')}
+                    title={isSignup ? 'Sign up with Google' : 'Continue with Google'}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 48 48">
+                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" />
+                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6c4.51-4.18 7.07-10.46 7.07-17.65Z" />
+                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.89 2.3-8.18 2.3-6.29 0-11.62-4.25-13.53-9.98l-8 6.19C6.45 42.62 14.54 48 24 48Z" />
+                      <path fill="#FBBC05" d="M10.47 28.52A14.4 14.4 0 0 1 9.7 24c0-1.57.27-3.09.77-4.52l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.92 7.55 2.56 10.71l7.91-6.19Z" />
+                    </svg>
+                  </a>
+                  <span className="auth-social-label">Google</span>
+                </div>
+                <div className="auth-social-option">
+                  <a
+                    aria-label={isSignup ? 'Sign up with GitHub' : 'Continue with GitHub'}
+                    className="auth-provider-button github-provider-button"
+                    href={socialLoginUrl('github')}
+                    title={isSignup ? 'Sign up with GitHub' : 'Continue with GitHub'}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 16 16">
+                      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.21-.01 1.38 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+                    </svg>
+                  </a>
+                  <span className="auth-social-label">GitHub</span>
+                </div>
+              </div>
+            </>
+          )}
+          {!currentUser && (
+            <p className="auth-switch">
+              {isSignup ? 'Already have a workspace?' : 'New to Taskio?'}
+              {' '}
+              <a
+                href={isSignup ? '/login' : '/signup'}
+                onClick={(event) => handleSwitch(event, isSignup ? '/login' : '/signup')}
+              >
+                {isSignup ? 'Sign in' : 'Create an account'}
+              </a>
+            </p>
+          )}
+        </div>
+      </section>
+
+      <aside className="auth-showcase" aria-label="Taskio project management">
+        <div className="auth-showcase-content" key={isSignup ? 'signup-showcase' : 'login-showcase'}>
+          <BrandLogo className="auth-showcase-logo" />
+          <h2>Work flows better together.</h2>
+          <p className="auth-showcase-copy">A calmer space for projects, tasks, and your team.</p>
+        </div>
+      </aside>
+    </main>
+  )
+}
+
+function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeProductIndex, setActiveProductIndex] = useState(0)
   const activeProduct = productTabs[activeProductIndex]
@@ -306,8 +581,8 @@ function App() {
   return (
     <div className="site-shell">
       <header className="site-header">
-        <a className="wordmark" href="#home" aria-label="TaskFlow home">
-          <span className="brand-mark">T</span><span>TaskFlow</span>
+        <a className="wordmark" href="#home" aria-label="Taskio home">
+          <BrandLogo />
         </a>
         <button
           className="mobile-menu-toggle"
@@ -337,8 +612,8 @@ function App() {
               <h1>Plan projects.<br />Organize tasks.<br />Deliver together.</h1>
               <p>Manage your projects, assign tasks, and track your team's progress in one collaborative workspace.</p>
               <div className="hero-actions">
-                <GetStartedLink className="button button-primary button-large" iconSize={17} />
-                <a href="#how-it-works" className="button button-secondary button-large">See How It Works</a>
+                <GetStartedLink className="button button-primary button-large" />
+                <a href="#how-it-works" className="button button-secondary button-large button-static">See How It Works</a>
               </div>
             </div>
             <div className="hero-visual page-enter page-enter-delay">
@@ -352,7 +627,7 @@ function App() {
             <div className="product-heading">
               <h2 id="product-title">Everything you need to move work forward.</h2>
             </div>
-            <div className="product-tabs" role="tablist" aria-label="TaskFlow product features">
+            <div className="product-tabs" role="tablist" aria-label="Taskio product features">
               {productTabs.map((tab, index) => (
                 <button
                   aria-controls="product-panel"
@@ -428,7 +703,7 @@ function App() {
           <div className="section-shell final-cta-inner" data-scroll-reveal>
             <h2 id="final-cta-title">Your next project starts here.</h2>
             <div className="final-cta-actions">
-              <GetStartedLink className="button button-primary button-large" iconSize={17} />
+              <GetStartedLink className="button button-primary button-large" />
             </div>
           </div>
         </section>
@@ -438,7 +713,7 @@ function App() {
         <div className="section-shell footer-inner">
           <div className="footer-main">
             <div className="footer-brand">
-              <a className="wordmark" href="#home"><span className="brand-mark">T</span><span>TaskFlow</span></a>
+              <a className="wordmark" href="#home"><BrandLogo /></a>
               <p>Projects, tasks, and teamwork in one workspace.</p>
             </div>
             <nav className="footer-links" aria-label="Footer navigation">
@@ -451,6 +726,45 @@ function App() {
       </footer>
     </div>
   )
+}
+
+function App() {
+  const [location, setLocation] = useState(() => `${window.location.pathname.replace(/\/+$/, '') || '/'}${window.location.search}`)
+  const pathname = location.split('?')[0]
+
+  useEffect(() => {
+    const handlePopState = () => setLocation(`${window.location.pathname.replace(/\/+$/, '') || '/'}${window.location.search}`)
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  const navigateAuth = (event, nextPath) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    if (nextPath === pathname) return
+
+    window.history.pushState({}, '', nextPath)
+    setLocation(nextPath)
+  }
+
+  const navigateDashboard = (nextLocation, replace = false) => {
+    if (replace) window.history.replaceState({}, '', nextLocation)
+    else window.history.pushState({}, '', nextLocation)
+    setLocation(nextLocation)
+  }
+
+  if (pathname === '/login' || pathname === '/signup') {
+    return <AuthPage isSignup={pathname === '/signup'} onNavigate={navigateAuth} />
+  }
+
+  if (pathname === '/dashboard' || pathname === '/dashboard/summary') {
+    const routeParams = new URLSearchParams(location.slice(pathname.length))
+    const routeWorkspace = routeParams.get('group_id') || (routeParams.get('workspace') === 'personal' ? 'personal' : '')
+    const initialView = pathname === '/dashboard/summary' ? 'summary' : 'board'
+    return <DashboardPage initialView={initialView} onNavigate={navigateDashboard} routeWorkspace={routeWorkspace} />
+  }
+
+  return <LandingPage />
 }
 
 export default App
