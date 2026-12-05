@@ -757,10 +757,10 @@ function App() {
     return <AuthPage isSignup={pathname === '/signup'} onNavigate={navigateAuth} />
   }
 
-  if (pathname === '/dashboard' || pathname === '/dashboard/summary') {
+  if (pathname === '/dashboard' || pathname === '/dashboard/summary' || pathname === '/dashboard/schedule') {
     const routeParams = new URLSearchParams(location.slice(pathname.length))
     const routeWorkspace = routeParams.get('group_id') || (routeParams.get('workspace') === 'personal' ? 'personal' : '')
-    const initialView = pathname === '/dashboard/summary' ? 'summary' : 'board'
+    const initialView = pathname === '/dashboard/summary' ? 'summary' : pathname === '/dashboard/schedule' ? 'schedule' : 'board'
     return <DashboardPage initialView={initialView} onNavigate={navigateDashboard} routeWorkspace={routeWorkspace} />
   }
 

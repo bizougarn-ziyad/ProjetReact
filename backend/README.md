@@ -15,8 +15,10 @@ Start the backend and frontend in separate terminals from the repository root:
 
 ```powershell
 cd backend
-php artisan serve
+.\serve.ps1
 ```
+
+The project server script sets PHP's upload limit so files up to Taskio's 20 MB attachment limit can reach the API.
 
 ```powershell
 cd KanbanProject

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import taskioLogo from './assets/logo.png'
-import { apiRequest, ensureCsrfCookie } from './lib/api'
+import { API_BASE_URL, apiRequest, ensureCsrfCookie } from './lib/api'
 import './Dashboard.css'
 
 const columns = [
@@ -33,8 +33,11 @@ const iconShapes = {
   chart: <><path d="M12 3v9h9" /><path d="M20.5 15A9 9 0 1 1 9 3.5" /></>,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
   check: <path d="m5 12 4 4L19 6" />,
+  chevronDown: <path d="m7 10 5 5 5-5" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   close: <path d="m18 6-12 12M6 6l12 12" />,
+  download: <><path d="M12 3v12m0 0 4-4m-4 4-4-4" /><path d="M5 17v3h14v-3" /></>,
+  file: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 14h8m-8 4h8" /></>,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
@@ -100,6 +103,195 @@ function localDateKey(date) {
   return `${year}-${month}-${day}`
 }
 
+function startOfWeek(date) {
+  const monday = new Date(date)
+  monday.setHours(0, 0, 0, 0)
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+  return monday
+}
+
+function getWeekDays(weekStart) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart)
+    date.setDate(date.getDate() + index)
+
+    return {
+      date,
+      key: localDateKey(date),
+      weekday: date.toLocaleDateString(undefined, { weekday: 'short' }),
+      month: date.toLocaleDateString(undefined, { month: 'short' }),
+      day: date.getDate(),
+    }
+  })
+}
+
+function formatWeekRange(weekDays) {
+  if (!weekDays.length) return ''
+
+  const first = weekDays[0].date
+  const last = weekDays[weekDays.length - 1].date
+  const sameYear = first.getFullYear() === last.getFullYear()
+  const startLabel = first.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(!sameYear ? { year: 'numeric' } : {}),
+  })
+  const endLabel = last.toLocaleDateString(undefined, {
+    month: first.getMonth() === last.getMonth() ? undefined : 'short',
+    day: 'numeric',
+    ...(!sameYear ? { year: 'numeric' } : {}),
+  })
+
+  return `${startLabel} – ${endLabel}${sameYear ? `, ${last.getFullYear()}` : ''}`
+}
+
+function WeeklySchedule({ days, tasks, todayKey, isArchived, canEditTask, onOpenTask, onAddTask }) {
+  const tasksByDate = tasks.reduce((grouped, task) => {
+    if (!task.due_date) return grouped
+    grouped[task.due_date] ||= []
+    grouped[task.due_date].push(task)
+    return grouped
+  }, {})
+  const weekTaskCount = days.reduce((count, day) => count + (tasksByDate[day.key]?.length || 0), 0)
+
+  return (
+    <section aria-label="Weekly schedule" className="weekly-schedule">
+      <header className="weekly-schedule-header">
+        <div>
+          <p className="dashboard-eyebrow">Deadlines</p>
+          <h2>Tasks due this week</h2>
+          <p>{weekTaskCount} {weekTaskCount === 1 ? 'task' : 'tasks'} scheduled</p>
+        </div>
+        <div aria-label="Week schedule" className="weekly-schedule-legend">
+          <span><i className="schedule-legend-dot schedule-legend-todo" /> Open</span>
+          <span><i className="schedule-legend-dot schedule-legend-done" /> Done</span>
+        </div>
+      </header>
+      <div className="weekly-schedule-scroll">
+        <div className="weekly-schedule-grid">
+          {days.map((day) => {
+            const dayTasks = (tasksByDate[day.key] || []).slice().sort((first, second) => (
+              first.position - second.position || first.id - second.id
+            ))
+            const isToday = day.key === todayKey
+
+            return (
+              <section aria-label={`${day.weekday}, ${day.month} ${day.day}: ${dayTasks.length} tasks`} className={`schedule-day${isToday ? ' is-today' : ''}`} key={day.key}>
+                <header className="schedule-day-header">
+                  <span>{day.weekday}</span>
+                  <strong>{day.day}</strong>
+                  <small>{day.month}</small>
+                </header>
+                <div className="schedule-day-tasks">
+                  {dayTasks.map((task) => {
+                    const isEditable = !isArchived && canEditTask(task)
+
+                    return (
+                      <article className={`schedule-task schedule-task-${task.status}`} key={task.id}>
+                        {isEditable
+                          ? <button aria-label={`Edit ${task.title}`} className="schedule-task-open" onClick={() => onOpenTask(task)} type="button">{task.title}</button>
+                          : <strong className="schedule-task-title">{task.title}</strong>}
+                        <div className="schedule-task-meta">
+                          <span className={`schedule-task-status status-${columns.find((column) => column.id === task.status)?.tone || 'slate'}`}>
+                            {columns.find((column) => column.id === task.status)?.title || task.status}
+                          </span>
+                          <span className={`schedule-task-priority priority-${task.priority}`}>{task.priority}</span>
+                        </div>
+                        {task.assignee?.name && <span className="schedule-task-assignee" title={task.assignee.name}>{initials(task.assignee.name)}</span>}
+                      </article>
+                    )
+                  })}
+                </div>
+                {!isArchived && (
+                  <button aria-label={`Add task due ${day.month} ${day.day}`} className="schedule-add-task" onClick={() => onAddTask(day.key)} type="button">
+                    <Icon name="plus" size={14} /> Add task
+                  </button>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      </div>
+      {weekTaskCount === 0 && (
+        <p className="weekly-schedule-empty">No tasks are due this week. Add a task to a day or set a due date from the task board.</p>
+      )}
+    </section>
+  )
+}
+
+function PriorityFilter({ value, onChange }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const filterRef = useRef(null)
+  const triggerRef = useRef(null)
+  const selectedOption = priorities.find((priority) => priority.id === value)
+    || { id: 'all', title: 'All priorities' }
+  const options = [{ id: 'all', title: 'All priorities' }, ...priorities]
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+
+    const closeOnOutsideClick = (event) => {
+      if (!filterRef.current?.contains(event.target)) setIsOpen(false)
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [isOpen])
+
+  const selectOption = (option) => {
+    onChange(option.id)
+    setIsOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  return (
+    <div aria-label="Filter tasks by priority" className="priority-filter">
+      <span>Priority</span>
+      <div className="priority-filter-control" ref={filterRef}>
+        <button
+          aria-expanded={isOpen}
+          aria-controls="priority-filter-options"
+          aria-label={`Priority: ${selectedOption.title}`}
+          className={`priority-filter-trigger${isOpen ? ' is-open' : ''}`}
+          onClick={() => setIsOpen((open) => !open)}
+          ref={triggerRef}
+          type="button"
+        >
+          <span>{selectedOption.title}</span>
+          <Icon name="chevronDown" size={14} />
+        </button>
+        {isOpen && (
+          <div aria-label="Priority options" className="priority-filter-menu" id="priority-filter-options" role="group">
+            {options.map((option) => (
+              <button
+                aria-pressed={value === option.id}
+                className={`priority-filter-option${value === option.id ? ' is-selected' : ''}`}
+                key={option.id}
+                onClick={() => selectOption(option)}
+                type="button"
+              >
+                <i className={`priority-filter-option-dot priority-filter-dot-${option.id}`} />
+                <span>{option.title}</span>
+                {value === option.id && <Icon name="check" size={15} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function TaskCard({ task, onEdit, onDragStart, onDragEnd, isDragging, readOnly, canEdit }) {
   const assignee = task.assignee
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
@@ -145,7 +337,7 @@ function TaskCard({ task, onEdit, onDragStart, onDragEnd, isDragging, readOnly, 
   )
 }
 
-function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, canMarkDone, saving, onClose, onDelete, onSave }) {
+function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, canMarkDone, saving, onClose, onDelete, onSave, onAttachmentsChange }) {
   const isEditing = Boolean(task.id)
 
   return (
@@ -155,7 +347,7 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
         if (event.target === event.currentTarget && !saving) onClose()
       }}
     >
-      <section aria-labelledby="task-modal-title" aria-modal="true" className="task-modal" role="dialog">
+      <section aria-labelledby="task-modal-title" aria-modal="true" className="task-modal task-editor-modal" role="dialog">
         <header className="task-modal-header">
           <div>
             <p className="dashboard-eyebrow">{isEditing ? 'Task details' : 'New task'}</p>
@@ -214,6 +406,7 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
           {autoAssignToUser && !isEditing && (
             <p className="group-modal-note">New tasks you create are assigned to you. A workflow admin can reassign them later.</p>
           )}
+          <TaskAttachments canManage task={task} onAttachmentsChange={onAttachmentsChange} />
           <footer className="task-modal-actions">
             {isEditing && canDeleteTask && (
               <button className="dashboard-delete-button" disabled={saving} onClick={onDelete} type="button">
@@ -486,22 +679,246 @@ function SpaceSettingsModal({ group, saving, onClose, onSave }) {
   )
 }
 
-function SummaryTaskList({ tasks, emptyMessage, isArchived, canEditTask, onOpenTask, todayKey }) {
+function formatTaskTimestamp(value) {
+  if (!value) return ''
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function TaskDetailsModal({ task, workspaceName, isArchived, canEditTask, onClose, onEditTask, onAttachmentsChange }) {
+  const status = columns.find((column) => column.id === task.status)
+  const priority = priorities.find((option) => option.id === task.priority)
+  const assigneeName = task.assignee?.name || (task.group_id ? 'Unassigned' : 'You')
+  const assigneeDetail = task.assignee?.email || (task.group_id ? 'No collaborator assigned' : 'Personal task')
+  const canEdit = !isArchived && canEditTask(task)
+
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section aria-labelledby="summary-task-details-title" aria-modal="true" className="task-modal task-details-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">{workspaceName} · Task #{task.id}</p>
+            <h2 id="summary-task-details-title">{task.title}</h2>
+          </div>
+          <button aria-label="Close task details" className="dashboard-icon-button" onClick={onClose} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="task-details-content">
+          <section className="task-details-description">
+            <h3>Description</h3>
+            <p>{task.description || 'No description has been added.'}</p>
+          </section>
+          <dl className="task-details-grid">
+            <div>
+              <dt>Status</dt>
+              <dd><span className={`task-details-status status-${status?.tone || 'slate'}`}>{status?.title || task.status}</span></dd>
+            </div>
+            <div>
+              <dt>Priority</dt>
+              <dd><span className={`task-priority priority-${task.priority}`}>{priority?.title || task.priority}</span></dd>
+            </div>
+            <div>
+              <dt>Due date</dt>
+              <dd>{formatDueDate(task.due_date)}</dd>
+            </div>
+            <div>
+              <dt>Label</dt>
+              <dd>{task.label || 'No label'}</dd>
+            </div>
+            <div className="task-details-assignee">
+              <dt>Assigned collaborator</dt>
+              <dd>
+                <span className="task-details-avatar">{initials(assigneeName) || '—'}</span>
+                <span><strong>{assigneeName}</strong><small>{assigneeDetail}</small></span>
+              </dd>
+            </div>
+          </dl>
+          {(task.created_at || task.updated_at) && (
+            <div className="task-details-timestamps">
+              {task.created_at && <span>Created {formatTaskTimestamp(task.created_at)}</span>}
+              {task.updated_at && <span>Updated {formatTaskTimestamp(task.updated_at)}</span>}
+            </div>
+          )}
+          <TaskAttachments canManage={canEdit} task={task} onAttachmentsChange={onAttachmentsChange} />
+          <footer className="task-details-actions">
+            <button className="dashboard-secondary-button" onClick={onClose} type="button">Close</button>
+            {canEdit && (
+              <button className="dashboard-primary-button" onClick={() => onEditTask(task)} type="button">Edit task</button>
+            )}
+          </footer>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function taskAttachmentsPath(task, action = '') {
+  const groupQuery = task.group_id ? `?group_id=${encodeURIComponent(task.group_id)}` : ''
+  const suffix = action ? `/${task.id}/attachments/${action}` : `/${task.id}/attachments`
+
+  return `/api/tasks${suffix}${groupQuery}`
+}
+
+function taskAttachmentUrl(task, action) {
+  return `${API_BASE_URL.replace(/\/$/, '')}${taskAttachmentsPath(task, action)}`
+}
+
+function formatAttachmentSize(size) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`
+
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function TaskAttachments({ task, canManage, onAttachmentsChange }) {
+  const fileInputRef = useRef(null)
+  const [busy, setBusy] = useState(false)
+  const [removingId, setRemovingId] = useState(null)
+  const [error, setError] = useState('')
+  const attachments = task.attachments || []
+  const imageMimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp']
+
+  const uploadFiles = async (event) => {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    if (files.length === 0) return
+
+    setError('')
+    if (!task.id) {
+      setError('Save this task before adding files.')
+      return
+    }
+
+    setBusy(true)
+    let nextAttachments = [...attachments]
+    try {
+      await ensureCsrfCookie()
+      for (const file of files) {
+        if (file.size > 20 * 1024 * 1024) {
+          throw new Error(`${file.name} is larger than the 20 MB file limit.`)
+        }
+        const body = new FormData()
+        body.append('file', file)
+        const { attachment } = await apiRequest(taskAttachmentsPath(task), { method: 'POST', body })
+        nextAttachments = [...nextAttachments, attachment]
+        onAttachmentsChange(task.id, nextAttachments)
+      }
+    } catch (uploadError) {
+      setError(uploadError.message || 'The file could not be uploaded.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeAttachment = async (attachmentId) => {
+    setError('')
+    setRemovingId(attachmentId)
+    try {
+      await ensureCsrfCookie()
+      await apiRequest(taskAttachmentsPath(task, `${attachmentId}`), { method: 'DELETE' })
+      onAttachmentsChange(task.id, attachments.filter((attachment) => attachment.id !== attachmentId))
+    } catch (removeError) {
+      setError(removeError.message || 'The file could not be removed.')
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
+  return (
+    <section aria-label="Task documents" className="task-attachments">
+      <div className="task-attachments-heading">
+        <div><h3>Documents</h3><p>{attachments.length ? `${attachments.length} ${attachments.length === 1 ? 'file' : 'files'} attached` : 'Files and supporting work for this task'}</p></div>
+        {canManage && task.id && (
+          <>
+            <button
+              className="task-attachment-add"
+              disabled={busy || Boolean(removingId)}
+              onClick={() => fileInputRef.current?.click()}
+              type="button"
+            >
+              <Icon name="plus" size={14} />
+              <span>{busy ? 'Uploading…' : 'Add files'}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.odp,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.drawio,.puml,.plantuml,.mmd,.xml"
+              aria-label="Add task documents"
+              className="task-attachment-input"
+              disabled={busy || Boolean(removingId)}
+              multiple
+              onChange={uploadFiles}
+              type="file"
+            />
+          </>
+        )}
+      </div>
+      {!task.id && <p className="task-attachments-empty">Save the task before attaching documents.</p>}
+      {task.id && attachments.length === 0 && <p className="task-attachments-empty">No documents have been added yet.</p>}
+      {attachments.length > 0 && (
+        <ul className="task-attachment-list">
+          {attachments.map((attachment) => {
+            const previewUrl = taskAttachmentUrl(task, `${attachment.id}/preview`)
+            const downloadUrl = taskAttachmentUrl(task, `${attachment.id}/download`)
+            const isImage = imageMimeTypes.includes(attachment.mime_type)
+
+            return (
+              <li className="task-attachment-item" key={attachment.id}>
+                {isImage
+                  ? <a aria-label={`Preview ${attachment.original_name}`} className="task-attachment-preview" href={previewUrl} rel="noreferrer" target="_blank"><img alt="" loading="lazy" src={previewUrl} /></a>
+                  : <span aria-hidden="true" className="task-attachment-file-icon"><Icon name="file" size={17} /></span>}
+                <span className="task-attachment-copy">
+                  <a href={downloadUrl} title={`Download ${attachment.original_name}`}>{attachment.original_name}</a>
+                  <small>{[
+                    formatAttachmentSize(attachment.size),
+                    attachment.uploader?.name,
+                    attachment.created_at ? formatTaskTimestamp(attachment.created_at) : null,
+                  ].filter(Boolean).join(' · ')}</small>
+                </span>
+                <a aria-label={`Download ${attachment.original_name}`} className="task-attachment-download" href={downloadUrl}><Icon name="download" size={15} /></a>
+                {canManage && (
+                  <button aria-label={`Remove ${attachment.original_name}`} className="task-attachment-remove" disabled={busy || removingId === attachment.id} onClick={() => removeAttachment(attachment.id)} type="button">
+                    <Icon name="trash" size={14} />
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {canManage && !task.id && <p className="task-attachments-hint">You can add PDFs, office documents, UML source files, and images up to 20 MB each.</p>}
+      {error && <p className="task-attachments-error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
+function SummaryTaskList({ tasks, emptyMessage, onSelectTask, todayKey }) {
   if (tasks.length === 0) return <p className="summary-empty-state">{emptyMessage}</p>
 
   return (
     <div className="summary-task-list">
       {tasks.slice(0, 5).map((task) => (
         <button
+          aria-label={`View details for ${task.title}`}
           className="summary-task-row"
-          disabled={isArchived || !canEditTask(task)}
           key={task.id}
-          onClick={() => onOpenTask(task)}
+          onClick={() => onSelectTask(task)}
           type="button"
         >
           <span className="summary-task-copy">
             <strong>{task.title}</strong>
-            <small>{task.assignee?.name || (task.group_id ? 'Unassigned' : 'Personal task')}</small>
+            <small>{task.assignee?.name || (task.group_id ? 'Unassigned' : 'You')}</small>
           </span>
           <span className={`summary-task-date${task.due_date < todayKey ? ' is-overdue' : ''}`}>{formatDueDate(task.due_date)}</span>
         </button>
@@ -529,37 +946,92 @@ function WorkspaceSummaryView({
   assigneeSummary,
   completionRate,
   todayKey,
+  nextWeekKey,
   canEditTask,
-  onOpenTask,
+  onEditTask,
+  onAttachmentsChange,
 }) {
   const maxPriorityCount = Math.max(1, ...prioritySummary.map((priority) => priority.count))
   const maxAssigneeCount = Math.max(1, ...assigneeSummary.map((assignee) => assignee.count))
-  const [selectedAssigneeId, setSelectedAssigneeId] = useState(null)
+  const [taskFilters, setTaskFilters] = useState({ status: 'all', priority: 'all', due: 'all', assigneeId: null })
+  const [selectedTask, setSelectedTask] = useState(null)
+  const summaryExplorerRef = useRef(null)
+  const selectedAssigneeId = taskFilters.assigneeId
   const selectedAssignee = assigneeSummary.find((assignee) => assignee.id === selectedAssigneeId) || null
   const selectedAssigneeTasks = selectedAssignee
     ? tasks.filter((task) => selectedAssignee.taskIds.includes(task.id))
       .sort((first, second) => columns.findIndex((column) => column.id === first.status) - columns.findIndex((column) => column.id === second.status))
     : []
+  const allPriorityCounts = priorities.map((priority) => ({
+    ...priority,
+    count: tasks.filter((task) => task.priority === priority.id).length,
+  }))
+  const filteredSummaryTasks = tasks
+    .filter((task) => {
+      const matchesStatus = taskFilters.status === 'all'
+        || (taskFilters.status === 'open' ? task.status !== 'done' : task.status === taskFilters.status)
+      const matchesPriority = taskFilters.priority === 'all' || task.priority === taskFilters.priority
+      const matchesDue = taskFilters.due === 'all'
+        || (taskFilters.due === 'overdue' && task.status !== 'done' && task.due_date && task.due_date < todayKey)
+        || (taskFilters.due === 'soon' && task.status !== 'done' && task.due_date && task.due_date >= todayKey && task.due_date <= nextWeekKey)
+        || (taskFilters.due === 'none' && task.status !== 'done' && !task.due_date)
+      const matchesAssignee = !selectedAssignee || selectedAssignee.taskIds.includes(task.id)
+
+      return matchesStatus && matchesPriority && matchesDue && matchesAssignee
+    })
+    .sort((first, second) => (first.due_date || '9999-12-31').localeCompare(second.due_date || '9999-12-31')
+      || first.position - second.position || first.id - second.id)
+
+  const scrollToTaskExplorer = () => window.setTimeout(() => (
+    summaryExplorerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  ), 0)
+  const resetTaskFilters = (shouldScroll = true) => {
+    setTaskFilters({ status: 'all', priority: 'all', due: 'all', assigneeId: null })
+    if (shouldScroll) scrollToTaskExplorer()
+  }
+  const applyTaskFilterPreset = (filters) => {
+    setTaskFilters({ status: 'all', priority: 'all', due: 'all', assigneeId: null, ...filters })
+    scrollToTaskExplorer()
+  }
+  const toggleAssigneeFilter = (assigneeId, shouldScroll = false) => {
+    setTaskFilters((current) => ({
+      ...current,
+      assigneeId: current.assigneeId === assigneeId ? null : assigneeId,
+    }))
+    if (shouldScroll) scrollToTaskExplorer()
+  }
+  const filtersAreActive = taskFilters.status !== 'all'
+    || taskFilters.priority !== 'all'
+    || taskFilters.due !== 'all'
+    || Boolean(taskFilters.assigneeId)
 
   return (
     <section aria-label={`${workspaceKind} data`} className="workspace-summary-page">
       <div className="workspace-summary-metrics">
-        <article className="workspace-summary-metric">
+        <button aria-pressed={!filtersAreActive} className={`workspace-summary-metric${!filtersAreActive ? ' is-selected' : ''}`} onClick={resetTaskFilters} type="button">
           <span className="summary-metric-icon metric-icon-blue"><Icon name="board" size={17} /></span>
-          <div><small>Total tasks</small><strong>{tasks.length}</strong><span>Across every status</span></div>
-        </article>
-        <article className="workspace-summary-metric">
+          <span className="summary-metric-copy"><small>Total tasks</small><strong>{tasks.length}</strong><span>Across every status</span></span>
+        </button>
+        <button aria-pressed={taskFilters.status === 'done'} className={`workspace-summary-metric${taskFilters.status === 'done' ? ' is-selected' : ''}`} onClick={() => applyTaskFilterPreset({ status: 'done' })} type="button">
           <span className="summary-metric-icon metric-icon-green"><Icon name="check" size={17} /></span>
-          <div><small>Completed</small><strong>{doneCount}</strong><span>{completionRate}% of all tasks</span></div>
-        </article>
-        <article className="workspace-summary-metric">
+          <span className="summary-metric-copy"><small>Completed</small><strong>{doneCount}</strong><span>{completionRate}% of all tasks</span></span>
+        </button>
+        <button aria-pressed={taskFilters.status === 'in_progress'} className={`workspace-summary-metric${taskFilters.status === 'in_progress' ? ' is-selected' : ''}`} onClick={() => applyTaskFilterPreset({ status: 'in_progress' })} type="button">
           <span className="summary-metric-icon metric-icon-violet"><Icon name="clock" size={17} /></span>
-          <div><small>In progress</small><strong>{inProgressCount}</strong><span>{openTaskCount} open tasks total</span></div>
-        </article>
-        <article className="workspace-summary-metric">
+          <span className="summary-metric-copy"><small>In progress</small><strong>{inProgressCount}</strong><span>{openTaskCount} open tasks</span></span>
+        </button>
+        <button aria-pressed={taskFilters.due === 'overdue'} className={`workspace-summary-metric${taskFilters.due === 'overdue' ? ' is-selected' : ''}`} onClick={() => applyTaskFilterPreset({ due: 'overdue' })} type="button">
           <span className="summary-metric-icon metric-icon-rose"><Icon name="alert" size={17} /></span>
-          <div><small>Overdue</small><strong>{overdueTasks.length}</strong><span>Open tasks past due</span></div>
-        </article>
+          <span className="summary-metric-copy"><small>Overdue</small><strong>{overdueTasks.length}</strong><span>Open tasks past due</span></span>
+        </button>
+        <button aria-pressed={taskFilters.due === 'soon'} className={`workspace-summary-metric${taskFilters.due === 'soon' ? ' is-selected' : ''}`} onClick={() => applyTaskFilterPreset({ due: 'soon' })} type="button">
+          <span className="summary-metric-icon metric-icon-amber"><Icon name="calendar" size={17} /></span>
+          <span className="summary-metric-copy"><small>Due in 7 days</small><strong>{dueSoonTasks.length}</strong><span>Upcoming open tasks</span></span>
+        </button>
+        <button aria-pressed={taskFilters.due === 'none'} className={`workspace-summary-metric${taskFilters.due === 'none' ? ' is-selected' : ''}`} onClick={() => applyTaskFilterPreset({ due: 'none' })} type="button">
+          <span className="summary-metric-icon metric-icon-slate"><Icon name="calendar" size={17} /></span>
+          <span className="summary-metric-copy"><small>No due date</small><strong>{noDueDateCount}</strong><span>Open tasks with no deadline</span></span>
+        </button>
       </div>
 
       <div className="workspace-summary-panels">
@@ -579,11 +1051,17 @@ function WorkspaceSummaryView({
             </div>
             <div className="task-status-summary-legend">
               {taskStatusSummary.map((status) => (
-                <div className="task-status-legend-item" key={status.id}>
+                <button
+                  aria-pressed={taskFilters.status === status.id}
+                  className={`task-status-legend-item summary-status-filter${taskFilters.status === status.id ? ' is-selected' : ''}`}
+                  key={status.id}
+                  onClick={() => applyTaskFilterPreset({ status: status.id })}
+                  type="button"
+                >
                   <i style={{ background: taskStatusColors[status.id] }} />
                   <span>{status.title}</span>
                   <strong>{status.count}</strong>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -598,12 +1076,18 @@ function WorkspaceSummaryView({
           </header>
           <div className="summary-priority-list">
             {prioritySummary.map((priority) => (
-              <div className="summary-priority-row" key={priority.id}>
+              <button
+                aria-pressed={taskFilters.priority === priority.id && taskFilters.status === 'open'}
+                className={`summary-priority-row summary-priority-filter${taskFilters.priority === priority.id && taskFilters.status === 'open' ? ' is-selected' : ''}`}
+                key={priority.id}
+                onClick={() => applyTaskFilterPreset({ status: 'open', priority: priority.id })}
+                type="button"
+              >
                 <span className={`summary-priority-dot priority-dot-${priority.id}`} />
                 <span>{priority.title}</span>
                 <div className="summary-priority-track"><i style={{ width: `${(priority.count / maxPriorityCount) * 100}%` }} /></div>
                 <strong>{priority.count}</strong>
-              </div>
+              </button>
             ))}
           </div>
         </section>
@@ -617,9 +1101,7 @@ function WorkspaceSummaryView({
               <h3 className="summary-subheading">Overdue <strong>{overdueTasks.length}</strong></h3>
               <SummaryTaskList
                 emptyMessage="No overdue tasks."
-                isArchived={isArchived}
-                canEditTask={canEditTask}
-                onOpenTask={onOpenTask}
+                onSelectTask={setSelectedTask}
                 tasks={overdueTasks}
                 todayKey={todayKey}
               />
@@ -628,9 +1110,7 @@ function WorkspaceSummaryView({
               <h3 className="summary-subheading">Due in the next 7 days <strong>{dueSoonTasks.length}</strong></h3>
               <SummaryTaskList
                 emptyMessage="Nothing due in the next 7 days."
-                isArchived={isArchived}
-                canEditTask={canEditTask}
-                onOpenTask={onOpenTask}
+                onSelectTask={setSelectedTask}
                 tasks={dueSoonTasks}
                 todayKey={todayKey}
               />
@@ -651,7 +1131,7 @@ function WorkspaceSummaryView({
                     aria-pressed={selectedAssigneeId === assignee.id}
                     className={`summary-workload-row${selectedAssigneeId === assignee.id ? ' is-selected' : ''}`}
                     key={assignee.id}
-                    onClick={() => setSelectedAssigneeId((current) => current === assignee.id ? null : assignee.id)}
+                    onClick={() => toggleAssigneeFilter(assignee.id, true)}
                     type="button"
                   >
                     <span className="summary-workload-avatar">{initials(assignee.name)}</span>
@@ -673,13 +1153,13 @@ function WorkspaceSummaryView({
                 ? (
                   <div className="summary-assignee-task-list">
                     {selectedAssigneeTasks.map((task) => (
-                      <div className="summary-assignee-task-row" key={task.id}>
+                      <button aria-label={`View details for ${task.title}`} className="summary-assignee-task-row" key={task.id} onClick={() => setSelectedTask(task)} type="button">
                         <span className="summary-assignee-task-title">{task.title}</span>
                         <span className="summary-assignee-task-status">
                           <i style={{ background: taskStatusColors[task.status] }} />
                           {columns.find((column) => column.id === task.status)?.title || task.status}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )
@@ -689,6 +1169,99 @@ function WorkspaceSummaryView({
           {reviewCount > 0 && <p className="summary-review-note">{reviewCount} {reviewCount === 1 ? 'task is' : 'tasks are'} waiting for review.</p>}
         </section>
       </div>
+      <section aria-labelledby="summary-task-explorer-title" className="summary-task-explorer" ref={summaryExplorerRef}>
+        <header className="summary-task-explorer-heading">
+          <div>
+            <p className="dashboard-eyebrow">Explore workspace tasks</p>
+            <h2 id="summary-task-explorer-title">Task directory</h2>
+            <p>Open any task to see its full description, dates, priority, status, and assignee.</p>
+          </div>
+          <span className="summary-directory-count">{filteredSummaryTasks.length} of {tasks.length}</span>
+        </header>
+        <div className="summary-task-filters">
+          <div aria-label="Filter tasks by status" className="summary-filter-group">
+            <span>Status</span>
+            <button aria-pressed={taskFilters.status === 'all'} className={taskFilters.status === 'all' ? 'is-selected' : ''} onClick={() => setTaskFilters((current) => ({ ...current, status: 'all' }))} type="button">All</button>
+            <button aria-pressed={taskFilters.status === 'open'} className={taskFilters.status === 'open' ? 'is-selected' : ''} onClick={() => setTaskFilters((current) => ({ ...current, status: 'open' }))} type="button">Open<small>{openTaskCount}</small></button>
+            {taskStatusSummary.map((status) => (
+              <button aria-pressed={taskFilters.status === status.id} className={taskFilters.status === status.id ? 'is-selected' : ''} key={status.id} onClick={() => setTaskFilters((current) => ({ ...current, status: status.id }))} type="button">
+                {status.title}<small>{status.count}</small>
+              </button>
+            ))}
+          </div>
+          <div aria-label="Filter tasks by priority" className="summary-filter-group">
+            <span>Priority</span>
+            <button aria-pressed={taskFilters.priority === 'all'} className={taskFilters.priority === 'all' ? 'is-selected' : ''} onClick={() => setTaskFilters((current) => ({ ...current, priority: 'all' }))} type="button">All</button>
+            {allPriorityCounts.map((priority) => (
+              <button aria-pressed={taskFilters.priority === priority.id} className={taskFilters.priority === priority.id ? 'is-selected' : ''} key={priority.id} onClick={() => setTaskFilters((current) => ({ ...current, priority: priority.id }))} type="button">
+                {priority.title}<small>{priority.count}</small>
+              </button>
+            ))}
+          </div>
+          <div aria-label="Filter tasks by due date" className="summary-filter-group">
+            <span>Due date</span>
+            {[
+              { id: 'all', title: 'Any date', count: tasks.length },
+              { id: 'overdue', title: 'Overdue', count: overdueTasks.length },
+              { id: 'soon', title: 'Next 7 days', count: dueSoonTasks.length },
+              { id: 'none', title: 'No date', count: noDueDateCount },
+            ].map((dueFilter) => (
+              <button aria-pressed={taskFilters.due === dueFilter.id} className={taskFilters.due === dueFilter.id ? 'is-selected' : ''} key={dueFilter.id} onClick={() => setTaskFilters((current) => ({ ...current, due: dueFilter.id }))} type="button">
+                {dueFilter.title}<small>{dueFilter.count}</small>
+              </button>
+            ))}
+          </div>
+          {selectedAssignee && (
+            <div aria-label="Filtered by collaborator" className="summary-active-assignee-filter">
+              <span>Collaborator: <strong>{selectedAssignee.name}</strong></span>
+              <button onClick={() => toggleAssigneeFilter(selectedAssignee.id)} type="button">Clear</button>
+            </div>
+          )}
+          {filtersAreActive && <button className="summary-clear-filters" onClick={() => resetTaskFilters(false)} type="button">Clear all filters</button>}
+        </div>
+        <div aria-live="polite" className="summary-directory-results">
+          {filteredSummaryTasks.length > 0
+            ? filteredSummaryTasks.map((task) => {
+              const taskStatus = columns.find((column) => column.id === task.status)
+              const assigneeName = task.assignee?.name || (task.group_id ? 'Unassigned' : 'You')
+              const isOverdue = task.status !== 'done' && task.due_date && task.due_date < todayKey
+
+              return (
+                <button aria-label={`View details for ${task.title}`} className="summary-directory-row" key={task.id} onClick={() => setSelectedTask(task)} type="button">
+                  <span className="summary-directory-copy">
+                    <strong>{task.title}</strong>
+                    <small>{task.description || 'No description added.'}</small>
+                  </span>
+                  <span className={`summary-directory-status status-${taskStatus?.tone || 'slate'}`}>{taskStatus?.title || task.status}</span>
+                  <span className={`task-priority priority-${task.priority}`}>{task.priority}</span>
+                  <span className={`summary-directory-due${isOverdue ? ' is-overdue' : ''}`}><Icon name="calendar" size={13} />{formatDueDate(task.due_date)}</span>
+                  <span className="summary-directory-assignee" title={assigneeName}>
+                    <i>{task.assignee?.name ? initials(task.assignee.name) : '—'}</i>{assigneeName}
+                  </span>
+                  <Icon name="chevronDown" size={15} />
+                </button>
+              )
+            })
+            : <p className="summary-directory-empty">{filtersAreActive ? 'No tasks match these filters. Try clearing one or more filters.' : 'No tasks in this workspace yet. Create a task from the board to start building this summary.'}</p>}
+        </div>
+      </section>
+      {selectedTask && (
+        <TaskDetailsModal
+          canEditTask={canEditTask}
+          isArchived={isArchived}
+          onAttachmentsChange={(taskId, attachments) => {
+            setSelectedTask((current) => current?.id === taskId ? { ...current, attachments } : current)
+            onAttachmentsChange(taskId, attachments)
+          }}
+          onClose={() => setSelectedTask(null)}
+          onEditTask={(task) => {
+            setSelectedTask(null)
+            onEditTask(task)
+          }}
+          task={selectedTask}
+          workspaceName={workspaceName}
+        />
+      )}
     </section>
   )
 }
@@ -824,6 +1397,7 @@ function WorkspaceActionsMenu({
 
 function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate }) {
   const [view, setView] = useState(initialView)
+  const [scheduleWeek, setScheduleWeek] = useState(() => startOfWeek(new Date()))
   const [user, setUser] = useState(null)
   const [tasks, setTasks] = useState([])
   const [groups, setGroups] = useState([])
@@ -1000,13 +1574,47 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     }
   }, [loading, user])
 
+  const notify = useCallback((message, type = 'error') => {
+    setToast(message ? { message, type } : null)
+  }, [])
+
+  const markNotificationsAsSeen = useCallback(async () => {
+    const unreadIds = notifications.filter((notification) => !notification.is_read).map((notification) => notification.id)
+    setNotificationPanelOpen(false)
+    if (unreadIds.length === 0) return
+
+    setNotifications((current) => current.map((notification) => (
+      unreadIds.includes(notification.id) ? { ...notification, is_read: true } : notification
+    )))
+    setUnreadNotificationCount(0)
+
+    try {
+      await ensureCsrfCookie()
+      await Promise.all(unreadIds.map((notificationId) => (
+        apiRequest(`/api/notifications/${notificationId}/read`, { method: 'PATCH' })
+      )))
+      const { notifications: latestNotifications, unread_count: unreadCount } = await apiRequest('/api/notifications')
+      setNotifications(latestNotifications)
+      setUnreadNotificationCount(unreadCount)
+    } catch (error) {
+      try {
+        const { notifications: latestNotifications, unread_count: unreadCount } = await apiRequest('/api/notifications')
+        setNotifications(latestNotifications)
+        setUnreadNotificationCount(unreadCount)
+      } catch {
+        // Keep the optimistic read state if the notification service is unavailable.
+      }
+      notify(error.message)
+    }
+  }, [notifications, notify])
+
   useEffect(() => {
     if (!notificationPanelOpen) return undefined
 
     const closeNotifications = (event) => {
-      if (event.key === 'Escape' || !notificationsRef.current?.contains(event.target)) {
-        setNotificationPanelOpen(false)
-      }
+      const isEscape = event.type === 'keydown' && event.key === 'Escape'
+      const clickedOutside = event.type === 'pointerdown' && !notificationsRef.current?.contains(event.target)
+      if (isEscape || clickedOutside) markNotificationsAsSeen()
     }
     document.addEventListener('pointerdown', closeNotifications)
     document.addEventListener('keydown', closeNotifications)
@@ -1014,7 +1622,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       document.removeEventListener('pointerdown', closeNotifications)
       document.removeEventListener('keydown', closeNotifications)
     }
-  }, [notificationPanelOpen])
+  }, [markNotificationsAsSeen, notificationPanelOpen])
 
   useEffect(() => {
     if (!spaceMenuOpen) return undefined
@@ -1040,25 +1648,8 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     }
   }, [spaceMenuOpen])
 
-  const notify = (message, type = 'error') => {
-    setToast(message ? { message, type } : null)
-  }
-
-  const selectNotification = async (notification) => {
-    setNotificationPanelOpen(false)
-    if (!notification.is_read) {
-      try {
-        await ensureCsrfCookie()
-        const { unread_count: unreadCount } = await apiRequest(`/api/notifications/${notification.id}/read`, { method: 'PATCH' })
-        setNotifications((current) => current.map((item) => (
-          item.id === notification.id ? { ...item, is_read: true } : item
-        )))
-        setUnreadNotificationCount(unreadCount)
-      } catch (error) {
-        notify(error.message)
-      }
-    }
-
+  const selectNotification = (notification) => {
+    markNotificationsAsSeen()
     if (notification.type === 'invitation') {
       window.setTimeout(() => document.getElementById('group-invitations')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
       return
@@ -1078,7 +1669,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   }
 
   const dashboardUrl = (nextView, groupId = selectedGroupId) => {
-    const path = nextView === 'summary' ? '/dashboard/summary' : '/dashboard'
+    const path = nextView === 'summary' ? '/dashboard/summary' : nextView === 'schedule' ? '/dashboard/schedule' : '/dashboard'
     const workspaceQuery = groupId ? `group_id=${groupId}` : 'workspace=personal'
     return `${path}?${workspaceQuery}`
   }
@@ -1415,22 +2006,28 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   }, new Map()).values()].sort((first, second) => second.count - first.count || first.name.localeCompare(second.name))
   const workspaceName = selectedGroup?.name || personalWorkspaceName
   const workspaceKind = selectedGroup ? 'Group workspace' : 'Personal workspace'
+  const scheduleDays = getWeekDays(scheduleWeek)
   const canEditTask = (task) => !selectedGroupId
     || isGroupAdmin
     || Number(task.assignee_id) === Number(user?.id)
   const canMarkDone = !selectedGroupId || isGroupAdmin
 
-  const openTaskForm = (task = null, status = 'todo') => {
+  const openTaskForm = (task = null, status = 'todo', dueDate = '') => {
     if (task && (isArchived || !canEditTask(task))) return
 
     setDraft(task
       ? { ...task, due_date: task.due_date || '', assignee_id: task.assignee_id || '' }
-      : { ...emptyDraft, status })
+      : { ...emptyDraft, status, due_date: dueDate })
   }
 
   const updateDraft = (event) => {
     const { name, value } = event.target
     setDraft((current) => ({ ...current, [name]: value }))
+  }
+
+  const updateTaskAttachments = (taskId, attachments) => {
+    setTasks((current) => current.map((task) => task.id === taskId ? { ...task, attachments } : task))
+    setDraft((current) => current?.id === taskId ? { ...current, attachments } : current)
   }
 
   const saveTask = async (event) => {
@@ -1660,6 +2257,14 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
             <Icon name="board" /> Board
           </a>
           <a
+            aria-current={view === 'schedule' ? 'page' : undefined}
+            className={`dashboard-nav-item${view === 'schedule' ? ' is-active' : ''}`}
+            href={dashboardUrl('schedule')}
+            onClick={(event) => navigateDashboardView(event, 'schedule')}
+          >
+            <Icon name="calendar" /> Schedule
+          </a>
+          <a
             aria-current={view === 'summary' ? 'page' : undefined}
             className={`dashboard-nav-item${view === 'summary' ? ' is-active' : ''}`}
             href={dashboardUrl('summary')}
@@ -1769,7 +2374,10 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           isOpen={notificationPanelOpen}
           notifications={notifications}
           onSelect={selectNotification}
-          onToggle={() => setNotificationPanelOpen((current) => !current)}
+          onToggle={() => {
+            if (notificationPanelOpen) markNotificationsAsSeen()
+            else setNotificationPanelOpen(true)
+          }}
           unreadCount={unreadNotificationCount}
           wrapperRef={notificationsRef}
         />
@@ -1788,7 +2396,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       <section className={`dashboard-main space-background-${selectedSpaceBackground}`}>
         <header className="dashboard-topbar">
           <div className="dashboard-breadcrumbs">
-            <span>Workspace</span><b>/</b><strong>{workspaceName}</strong><b>/</b><strong>{view === 'summary' ? 'Summary' : 'Board'}</strong>
+            <span>Workspace</span><b>/</b><strong>{workspaceName}</strong><b>/</b><strong>{view === 'summary' ? 'Summary' : view === 'schedule' ? 'Schedule' : 'Board'}</strong>
           </div>
           <span className="dashboard-online-indicator"><i /> {isArchived ? 'Archived · read-only' : selectedGroup ? 'Group workspace' : 'Personal workspace'}</span>
         </header>
@@ -1819,12 +2427,14 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           )}
           <section className="dashboard-heading">
             <div>
-              <p className="dashboard-eyebrow">{view === 'summary' ? 'Workspace summary' : selectedGroup ? 'Group board' : 'Personal board'}</p>
+              <p className="dashboard-eyebrow">{view === 'summary' ? 'Workspace summary' : selectedGroup ? `Group ${view === 'schedule' ? 'schedule' : 'board'}` : `Personal ${view === 'schedule' ? 'schedule' : 'board'}`}</p>
               <h1>{workspaceName}</h1>
               <p className="dashboard-subtitle">
                 {view === 'summary'
                   ? 'A snapshot of tasks, deadlines, and workload for this workspace.'
-                  : selectedGroup ? 'Work together and keep every task moving.' : 'A clear view of what’s moving and what needs attention.'}
+                  : view === 'schedule'
+                    ? 'Plan the week ahead and keep upcoming deadlines in view.'
+                    : selectedGroup ? 'Work together and keep every task moving.' : 'A clear view of what’s moving and what needs attention.'}
               </p>
             </div>
             {selectedGroup && (
@@ -1857,7 +2467,8 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
                 inProgressCount={inProgressCount}
                 isArchived={isArchived}
                 noDueDateCount={noDueDateCount}
-                onOpenTask={openTaskForm}
+                onEditTask={openTaskForm}
+                onAttachmentsChange={updateTaskAttachments}
                 canEditTask={canEditTask}
                 openTaskCount={openTasks.length}
                 overdueTasks={overdueTasks}
@@ -1868,6 +2479,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
                 taskStatusSummary={taskStatusSummary}
                 tasks={tasks}
                 todayKey={todayKey}
+                nextWeekKey={nextWeekKey}
                 workspaceKind={workspaceKind}
                 workspaceName={workspaceName}
               />
@@ -1886,19 +2498,45 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
               />
               {search && <button aria-label="Clear search" onClick={() => setSearch('')} type="button"><Icon name="close" size={15} /></button>}
             </label>
-            <label className="priority-filter">
-              <span>Priority</span>
-              <select aria-label="Filter by priority" onChange={(event) => setPriorityFilter(event.target.value)} value={priorityFilter}>
-                <option value="all">All priorities</option>
-                {priorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.title}</option>)}
-              </select>
-            </label>
+            <PriorityFilter onChange={setPriorityFilter} value={priorityFilter} />
             {workspaceActionsMenu}
             <button className="dashboard-primary-button add-task-button" disabled={isArchived} onClick={() => openTaskForm()} type="button">
               <Icon name="plus" size={17} /> Add task
             </button>
           </section>
 
+          {view === 'schedule'
+            ? (
+              <>
+                <div className="schedule-week-toolbar">
+                  <div className="schedule-week-navigation">
+                    <button aria-label="Previous week" className="schedule-week-arrow" onClick={() => setScheduleWeek((current) => {
+                      const previous = new Date(current)
+                      previous.setDate(previous.getDate() - 7)
+                      return previous
+                    })} type="button">‹</button>
+                    <h2>{formatWeekRange(scheduleDays)}</h2>
+                    <button aria-label="Next week" className="schedule-week-arrow" onClick={() => setScheduleWeek((current) => {
+                      const next = new Date(current)
+                      next.setDate(next.getDate() + 7)
+                      return next
+                    })} type="button">›</button>
+                  </div>
+                  <button className="schedule-today-button" onClick={() => setScheduleWeek(startOfWeek(new Date()))} type="button">Today</button>
+                </div>
+                <WeeklySchedule
+                  canEditTask={canEditTask}
+                  days={scheduleDays}
+                  isArchived={isArchived}
+                  onAddTask={(dueDate) => openTaskForm(null, 'todo', dueDate)}
+                  onOpenTask={openTaskForm}
+                  tasks={filteredTasks}
+                  todayKey={todayKey}
+                />
+              </>
+            )
+            : (
+              <>
           <div className="board-hint">
             <span>Drag a card to another column to update its status.</span>
             {(search || priorityFilter !== 'all') && <span>{filteredTasks.length} matching {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
@@ -1974,6 +2612,8 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           </section>
               </>
             )}
+              </>
+            )}
         </div>
       </section>
       {draft && (
@@ -1985,6 +2625,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           members={selectedGroup?.members || []}
           onClose={() => setDraft(null)}
           onDelete={deleteTask}
+          onAttachmentsChange={updateTaskAttachments}
           onSave={saveTask}
           saving={saving}
           task={{ ...draft, onChange: updateDraft }}

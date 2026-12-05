@@ -8,6 +8,7 @@ use App\Models\WorkGroup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
@@ -61,6 +62,10 @@ class WorkspaceController extends Controller
     public function destroyPersonal(Request $request): JsonResponse
     {
         DB::transaction(function () use ($request): void {
+            $taskIds = $request->user()->tasks()->whereNull('group_id')->pluck('id');
+            foreach ($taskIds as $taskId) {
+                Storage::disk('local')->deleteDirectory("task-attachments/{$taskId}");
+            }
             $request->user()->tasks()->whereNull('group_id')->delete();
             $request->user()->update([
                 'personal_workspace_name' => null,
@@ -133,6 +138,9 @@ class WorkspaceController extends Controller
     {
         $group = $this->accessibleGroup($request, $groupId);
         $this->authorizeAdmin($group, $request);
+        foreach ($group->tasks()->pluck('id') as $taskId) {
+            Storage::disk('local')->deleteDirectory("task-attachments/{$taskId}");
+        }
         $group->delete();
 
         return response()->json([], 204);
@@ -144,6 +152,7 @@ class WorkspaceController extends Controller
         if ($user->personal_workspace_deleted_at) {
             return null;
         }
+
         return [
             'name' => $user->personal_workspace_name ?: 'My tasks',
             'background' => $user->personal_workspace_background ?: 'plain',
@@ -171,5 +180,4 @@ class WorkspaceController extends Controller
     {
         abort_if($request->user()->personal_workspace_deleted_at, 404, 'This personal workspace has been deleted.');
     }
-
 }

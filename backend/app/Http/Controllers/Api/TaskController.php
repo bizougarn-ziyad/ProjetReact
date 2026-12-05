@@ -3,12 +3,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\WorkflowNotification;
 use App\Models\WorkGroup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\File;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TaskController extends Controller
 {
@@ -25,7 +31,7 @@ class TaskController extends Controller
 
         return response()->json([
             'tasks' => $this->tasksForContext($request, $group)
-                ->with('assignee:id,name,email')
+                ->with(['assignee:id,name,email', 'attachments.uploader:id,name,email'])
                 ->orderBy('position')
                 ->orderBy('id')
                 ->get(),
@@ -63,7 +69,10 @@ class TaskController extends Controller
         $validated['group_id'] = $group?->id;
         $validated['position'] = ($this->tasksForContext($request, $group)->where('status', $status)->max('position') ?? -1) + 1;
 
-        $task = $request->user()->tasks()->create($validated)->load('assignee:id,name,email');
+        $task = $request->user()->tasks()->create($validated)->load([
+            'assignee:id,name,email',
+            'attachments.uploader:id,name,email',
+        ]);
 
         if ($group) {
             WorkflowNotification::sendToGroup(
@@ -130,12 +139,15 @@ class TaskController extends Controller
 
         if ($group && $task->wasChanged()) {
             $message = $task->wasChanged('status')
-                ? "{$request->user()->name} moved “{$task->title}” from " . ucwords(str_replace('_', ' ', $previousStatus)) . ' to ' . ucwords(str_replace('_', ' ', $task->status)) . '.'
+                ? "{$request->user()->name} moved “{$task->title}” from ".ucwords(str_replace('_', ' ', $previousStatus)).' to '.ucwords(str_replace('_', ' ', $task->status)).'.'
                 : "{$request->user()->name} updated task “{$previousTitle}”.";
             WorkflowNotification::sendToGroup($group, $request->user(), 'task_updated', $message);
         }
 
-        return response()->json(['task' => $task->refresh()->load('assignee:id,name,email')]);
+        return response()->json(['task' => $task->refresh()->load([
+            'assignee:id,name,email',
+            'attachments.uploader:id,name,email',
+        ])]);
     }
 
     public function destroy(Request $request, int $task): JsonResponse
@@ -153,6 +165,7 @@ class TaskController extends Controller
         }
 
         $title = $task->title;
+        Storage::disk('local')->deleteDirectory("task-attachments/{$task->id}");
         $task->delete();
 
         if ($group) {
@@ -167,12 +180,123 @@ class TaskController extends Controller
         return response()->json([], 204);
     }
 
+    public function uploadAttachment(Request $request, int $taskId): JsonResponse
+    {
+        $task = $this->taskForAttachmentRequest($request, $taskId);
+        $this->authorizeAttachmentChange($request, $task);
+        $extensions = 'pdf,doc,docx,xls,xlsx,ppt,pptx,txt,md,csv,rtf,odt,ods,odp,png,jpg,jpeg,gif,webp,avif,bmp,drawio,puml,plantuml,mmd,xml';
+        $validated = $request->validate([
+            'file' => [
+                'required',
+                File::types([...explode(',', $extensions), 'zip'])->max(20 * 1024),
+                "extensions:{$extensions}",
+            ],
+        ], [
+            'file.required' => 'The file did not reach the backend. Restart it with .\\serve.ps1 to apply the upload size settings, then try again.',
+            'file.uploaded' => 'The backend rejected this upload before Taskio received it. Restart it with .\\serve.ps1 to apply the upload size settings, then try again.',
+        ]);
+
+        $file = $validated['file'];
+        $path = $file->store("task-attachments/{$task->id}", 'local');
+        abort_if(! $path, 500, 'The file could not be stored. Please try again.');
+        $originalName = str_replace('\\', '/', $file->getClientOriginalName());
+        $originalName = basename($originalName);
+        $originalName = preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $originalName) ?: 'attachment';
+        $originalName = mb_substr($originalName, 0, 255);
+
+        try {
+            $attachment = $task->attachments()->create([
+                'uploaded_by' => $request->user()->id,
+                'original_name' => $originalName,
+                'storage_path' => $path,
+                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                'size' => $file->getSize(),
+            ])->load('uploader:id,name,email');
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete($path);
+            throw $exception;
+        }
+
+        return response()->json(['attachment' => $attachment], 201);
+    }
+
+    public function previewAttachment(Request $request, int $taskId, int $attachmentId): BinaryFileResponse
+    {
+        $attachment = $this->attachmentForRequest($request, $taskId, $attachmentId);
+        abort_unless(in_array($attachment->mime_type, [
+            'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp',
+        ], true), 415, 'This file type cannot be previewed.');
+
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($attachment->storage_path), 404);
+
+        return response()->file($disk->path($attachment->storage_path), [
+            'Content-Type' => $attachment->mime_type,
+            'Content-Disposition' => 'inline',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function downloadAttachment(Request $request, int $taskId, int $attachmentId): StreamedResponse
+    {
+        $attachment = $this->attachmentForRequest($request, $taskId, $attachmentId);
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($attachment->storage_path), 404);
+
+        return $disk->download($attachment->storage_path, $attachment->original_name, [
+            'Content-Type' => $attachment->mime_type,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function destroyAttachment(Request $request, int $taskId, int $attachmentId): JsonResponse
+    {
+        $task = $this->taskForAttachmentRequest($request, $taskId);
+        $this->authorizeAttachmentChange($request, $task);
+        $attachment = $task->attachments()->findOrFail($attachmentId);
+        Storage::disk('local')->delete($attachment->storage_path);
+        $attachment->delete();
+
+        return response()->json([], 204);
+    }
+
+    private function taskForAttachmentRequest(Request $request, int $taskId): Task
+    {
+        $group = $this->groupFromRequest($request);
+
+        return $this->tasksForContext($request, $group)->findOrFail($taskId);
+    }
+
+    private function attachmentForRequest(Request $request, int $taskId, int $attachmentId): TaskAttachment
+    {
+        $task = $this->taskForAttachmentRequest($request, $taskId);
+
+        return $task->attachments()->findOrFail($attachmentId);
+    }
+
+    private function authorizeAttachmentChange(Request $request, Task $task): void
+    {
+        $group = $task->group_id ? WorkGroup::query()->findOrFail($task->group_id) : null;
+        $this->authorizeActiveGroup($request, $group);
+
+        if ($group && $group->admin_id !== $request->user()->id) {
+            abort_unless(
+                (int) $task->assignee_id === (int) $request->user()->id,
+                403,
+                'You can manage files only on tasks assigned to you.',
+            );
+        }
+    }
+
     private function groupFromRequest(Request $request, ?int $groupId = null): ?WorkGroup
     {
         $groupId ??= $request->query('group_id');
 
         if (! $groupId) {
             abort_if($request->user()->personal_workspace_deleted_at, 404, 'This personal workspace has been deleted.');
+
             return null;
         }
 

@@ -1,0 +1,22 @@
+{
+    "agents": [
+        "claude_code",
+        "codex",
+        "cursor",
+        "junie",
+        "zed"
+    ],
+    "cloud": true,
+    "guidelines": true,
+    "mcp": true,
+    "nightwatch": false,
+    "sail": false,
+    "skills": [
+        "infer-conventions",
+        "deploying-to-cloud",
+        "laravel-best-practices",
+        "testing-best-practices",
+        "socialite-development",
+        "tailwindcss-development"
+    ]
+}
