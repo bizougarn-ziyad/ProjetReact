@@ -89,4 +89,51 @@ class TaskTest extends TestCase
 
         $this->assertSame(0, Task::count());
     }
+
+    public function test_only_group_admin_can_move_tasks_to_done(): void
+    {
+        $admin = User::create([
+            'name' => 'Group Admin',
+            'email' => 'admin@example.com',
+            'password' => 'correct-horse-battery',
+        ]);
+        $contributor = User::create([
+            'name' => 'Contributor',
+            'email' => 'contributor@example.com',
+            'password' => 'correct-horse-battery',
+        ]);
+        $group = $this->actingAs($admin)->postJson('/api/workspace/invitations', [
+            'email' => $contributor->email,
+        ])->assertCreated()->json('group');
+        $invitation = $this->actingAs($contributor)
+            ->getJson('/api/invitations')
+            ->json('invitations.0');
+        $this->postJson('/api/invitations/'.$invitation['id'].'/accept')->assertOk();
+
+        $this->postJson('/api/tasks', [
+            'group_id' => $group['id'],
+            'title' => 'Contributor cannot create a completed task',
+            'status' => 'done',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        $task = $this->postJson('/api/tasks', [
+            'group_id' => $group['id'],
+            'title' => 'Contributor task',
+            'status' => 'review',
+        ])->assertCreated()
+            ->assertJsonPath('task.status', 'review')
+            ->json('task');
+
+        $this->patchJson('/api/tasks/'.$task['id'].'?group_id='.$group['id'], [
+            'status' => 'done',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        $this->actingAs($admin)
+            ->patchJson('/api/tasks/'.$task['id'].'?group_id='.$group['id'], [
+                'status' => 'done',
+            ])->assertOk()
+            ->assertJsonPath('task.status', 'done');
+    }
 }

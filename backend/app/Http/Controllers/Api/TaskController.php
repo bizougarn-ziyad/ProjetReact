@@ -48,6 +48,12 @@ class TaskController extends Controller
         $this->authorizeActiveGroup($request, $group);
         $this->authorizeAssigneeChange($request, $group, $validated);
 
+        if ($group && $group->admin_id !== $request->user()->id && ($validated['status'] ?? 'todo') === 'done') {
+            throw ValidationException::withMessages([
+                'status' => 'Only the group admin can move tasks to Done.',
+            ]);
+        }
+
         if ($group && $group->admin_id !== $request->user()->id && ! array_key_exists('assignee_id', $validated)) {
             $validated['assignee_id'] = $request->user()->id;
         }
@@ -98,6 +104,17 @@ class TaskController extends Controller
             'assignee_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
         ]);
         $this->authorizeAssigneeChange($request, $group, $validated);
+
+        if (
+            $group
+            && $group->admin_id !== $request->user()->id
+            && ($validated['status'] ?? null) === 'done'
+            && $task->status !== 'done'
+        ) {
+            throw ValidationException::withMessages([
+                'status' => 'Only the group admin can move tasks to Done.',
+            ]);
+        }
 
         if (
             isset($validated['status'])

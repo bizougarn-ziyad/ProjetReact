@@ -288,7 +288,9 @@
 .space-menu-item-danger:hover { background: #fff3f5; color: #9c344a; }
 .board-color-dot.is-starred { background: #e6a824; box-shadow: 0 0 0 2px #fff3cc; }
 .board-color-dot.is-archived { background: #a6adbb; }
-.group-collaborators { display: flex; align-items: center; gap: 8px; color: #788196; }
+.group-collaborators { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: #788196; cursor: pointer; font: inherit; text-align: left; }
+.group-collaborators:hover { color: #5146aa; }
+.group-collaborators:focus-visible { outline: 2px solid #7161da; outline-offset: 4px; border-radius: 4px; }
 .group-collaborator-avatars { display: flex; align-items: center; padding-left: 2px; }
 .group-collaborator-avatar,
 .group-collaborator-overflow { display: grid; width: 28px; height: 28px; place-items: center; margin-left: -3px; border: 2px solid #fff; border-radius: 50%; background: #e8e8ff; color: #5146aa; font-size: 8px; font-weight: 750; }
@@ -388,6 +390,7 @@
 .group-transfer-form select:focus { border-color: #9e95e3; box-shadow: 0 0 0 3px #7161da14; }
 .group-invite-form > small { color: #8b94a5; font-size: 10px; }
 .group-members-list { display: grid; gap: 9px; padding: 14px 0; }
+.collaborators-modal .group-member-copy strong { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .group-members-list h3,
 .group-pending-list h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: #4a556d; font-size: 11px; font-weight: 700; }
 .group-members-list h3 span,

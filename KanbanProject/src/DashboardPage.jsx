@@ -145,7 +145,7 @@ function TaskCard({ task, onEdit, onDragStart, onDragEnd, isDragging, readOnly, 
   )
 }
 
-function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, saving, onClose, onDelete, onSave }) {
+function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, canMarkDone, saving, onClose, onDelete, onSave }) {
   const isEditing = Boolean(task.id)
 
   return (
@@ -178,7 +178,9 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
             <label>
               <span>Status</span>
               <select name="status" onChange={task.onChange} value={task.status}>
-                {columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}
+                {columns
+                  .filter((column) => column.id !== 'done' || canMarkDone || task.status === 'done')
+                  .map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}
               </select>
             </label>
             <label>
@@ -411,6 +413,35 @@ function GroupManageModal({ group, isAdmin, inviteEmail, selectedAdminId, saving
             </button>
           </form>
         )}
+      </section>
+    </div>
+  )
+}
+
+function CollaboratorsModal({ group, onClose }) {
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section aria-labelledby="collaborators-title" aria-modal="true" className="task-modal group-modal collaborators-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">{group.name}</p>
+            <h2 id="collaborators-title">Collaborators</h2>
+          </div>
+          <button aria-label="Close dialog" className="dashboard-icon-button" onClick={onClose} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div aria-label="Collaborator names" className="group-members-list">
+          {group.members.map((member) => (
+            <div className="group-member-row" key={member.id}>
+              <span className="profile-avatar">{initials(member.name)}</span>
+              <span className="group-member-copy"><strong>{member.name}</strong></span>
+              {member.id === group.admin_id && <span className="group-role-badge">Admin</span>}
+            </div>
+          ))}
+        </div>
       </section>
     </div>
   )
@@ -812,6 +843,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   const [draggingTaskId, setDraggingTaskId] = useState(null)
   const [toast, setToast] = useState(null)
   const [showAddCollaborator, setShowAddCollaborator] = useState(false)
+  const [showCollaborators, setShowCollaborators] = useState(false)
   const [showCreateWorkflow, setShowCreateWorkflow] = useState(false)
   const [showGroupSettings, setShowGroupSettings] = useState(false)
   const [showSpaceSettings, setShowSpaceSettings] = useState(false)
@@ -1386,6 +1418,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   const canEditTask = (task) => !selectedGroupId
     || isGroupAdmin
     || Number(task.assignee_id) === Number(user?.id)
+  const canMarkDone = !selectedGroupId || isGroupAdmin
 
   const openTaskForm = (task = null, status = 'todo') => {
     if (task && (isArchived || !canEditTask(task))) return
@@ -1462,7 +1495,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
 
   const moveTask = async (taskId, status) => {
     const task = tasks.find((item) => item.id === taskId)
-    if (!task || task.status === status || isArchived || !canEditTask(task)) return
+    if (!task || task.status === status || isArchived || !canEditTask(task) || (status === 'done' && !canMarkDone)) return
 
     const position = tasks
       .filter((item) => item.status === status)
@@ -1795,7 +1828,14 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
               </p>
             </div>
             {selectedGroup && (
-              <div aria-label={`${selectedGroup.members.length} collaborators`} className="group-collaborators">
+              <button
+                aria-expanded={showCollaborators}
+                aria-haspopup="dialog"
+                aria-label={`View all ${selectedGroup.members.length} collaborators`}
+                className="group-collaborators"
+                onClick={() => setShowCollaborators(true)}
+                type="button"
+              >
                 <div className="group-collaborator-avatars">
                   {selectedGroup.members.slice(0, 5).map((member) => (
                     <span className="group-collaborator-avatar" key={member.id} title={member.name}>{initials(member.name)}</span>
@@ -1803,7 +1843,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
                   {selectedGroup.members.length > 5 && <span className="group-collaborator-overflow">+{selectedGroup.members.length - 5}</span>}
                 </div>
                 <small>{selectedGroup.members.length} {selectedGroup.members.length === 1 ? 'collaborator' : 'collaborators'}</small>
-              </div>
+              </button>
             )}
           </section>
 
@@ -1876,21 +1916,23 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
                   className={`kanban-column column-${column.tone}`}
                   key={column.id}
                   onDragOver={(event) => {
-                    if (!isArchived) event.preventDefault()
+                    if (!isArchived && (column.id !== 'done' || canMarkDone)) event.preventDefault()
                   }}
                   onDrop={(event) => {
                     event.preventDefault()
                     const taskId = Number(event.dataTransfer.getData('text/plain'))
-                    if (taskId && !isArchived) moveTask(taskId, column.id)
+                    if (taskId && !isArchived && (column.id !== 'done' || canMarkDone)) moveTask(taskId, column.id)
                   }}
                 >
                   <header className="kanban-column-header">
                     <span className={`column-status-dot status-${column.tone}`} />
                     <h2>{column.title}</h2>
                     <span className="column-task-count">{columnTasks.length}</span>
-                    <button aria-label={`Add task to ${column.title}`} className="column-add-button" disabled={isArchived} onClick={() => openTaskForm(null, column.id)} type="button">
-                      <Icon name="plus" size={16} />
-                    </button>
+                    {(column.id !== 'done' || canMarkDone) && (
+                      <button aria-label={`Add task to ${column.title}`} className="column-add-button" disabled={isArchived} onClick={() => openTaskForm(null, column.id)} type="button">
+                        <Icon name="plus" size={16} />
+                      </button>
+                    )}
                   </header>
                   <div className="kanban-column-cards">
                     {columnTasks.map((task) => (
@@ -1911,13 +1953,21 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
                     ))}
                     {columnTasks.length === 0 && (
                       <div className="column-empty-state">
-                        {search || priorityFilter !== 'all' ? 'No matching tasks' : isArchived ? 'Archived column' : 'Drop a task here'}
+                        {search || priorityFilter !== 'all'
+                          ? 'No matching tasks'
+                          : isArchived
+                            ? 'Archived column'
+                            : column.id === 'done' && !canMarkDone
+                              ? 'Only admins can move tasks here'
+                              : 'Drop a task here'}
                       </div>
                     )}
                   </div>
-                  <button className="column-add-task" disabled={isArchived} onClick={() => openTaskForm(null, column.id)} type="button">
-                    <Icon name="plus" size={16} /> Add task
-                  </button>
+                  {(column.id !== 'done' || canMarkDone) && (
+                    <button className="column-add-task" disabled={isArchived} onClick={() => openTaskForm(null, column.id)} type="button">
+                      <Icon name="plus" size={16} /> Add task
+                    </button>
+                  )}
                 </section>
               )
             })}
@@ -1930,6 +1980,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
         <TaskModal
           allowAssignment={Boolean(selectedGroupId && isGroupAdmin)}
           autoAssignToUser={Boolean(selectedGroupId && !isGroupAdmin)}
+          canMarkDone={canMarkDone}
           canDeleteTask={Boolean(!selectedGroupId || isGroupAdmin || Number(draft.assignee_id) === Number(user.id))}
           members={selectedGroup?.members || []}
           onClose={() => setDraft(null)}
@@ -1973,6 +2024,9 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           saving={groupSaving}
           selectedAdminId={selectedAdminId}
         />
+      )}
+      {showCollaborators && selectedGroup && (
+        <CollaboratorsModal group={selectedGroup} onClose={() => setShowCollaborators(false)} />
       )}
       {showSpaceSettings && isSpaceAdmin && (
         <SpaceSettingsModal
