@@ -1,0 +1,2051 @@
+<!doctype html>
+<html lang="fr">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#edf1f5">
+  <title>Taskio — Gestion collaborative des tâches</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2939;
+      --ink-soft: #526273;
+      --paper: #edf1f5;
+      --paper-deep: #e3eaf2;
+      --green: #a9bfda;
+      --green-deep: #456b97;
+      --orange: #c39757;
+      --blue: #8b99aa;
+      --violet: #8295b2;
+      --line: rgba(29, 41, 57, .14);
+      --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      --sans: Inter, "Segoe UI", Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      overflow: hidden;
+      background: #edf1f5;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font: inherit;
+    }
+
+    .deck {
+      position: relative;
+      isolation: isolate;
+      width: 100%;
+      height: 100%;
+      min-height: 480px;
+      overflow: hidden;
+      background: var(--paper);
+    }
+
+    .deck::before {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      background-image: radial-gradient(rgba(29, 41, 57, .09) .7px, transparent .7px);
+      background-size: 17px 17px;
+      content: "";
+      opacity: .20;
+      pointer-events: none;
+    }
+
+    .topbar,
+    .bottombar {
+      position: absolute;
+      z-index: 5;
+      right: clamp(22px, 4.2vw, 68px);
+      left: clamp(22px, 4.2vw, 68px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .topbar {
+      top: 0;
+      height: 66px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .bottombar {
+      bottom: 0;
+      height: 58px;
+      border-top: 1px solid var(--line);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      place-items: center;
+      border: 1px solid rgba(29, 41, 57, .16);
+      border-radius: 9px;
+      background: #e3ebf4;
+    }
+
+    .brand-mark svg {
+      width: 17px;
+      height: 17px;
+    }
+
+    .top-meta,
+    .keyboard-hint {
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .04em;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+
+    .icon-button,
+    .arrow-button {
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .42);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background .18s ease, transform .18s ease;
+    }
+
+    .icon-button:hover,
+    .arrow-button:hover {
+      background: white;
+      transform: translateY(-1px);
+    }
+
+    .icon-button svg,
+    .arrow-button svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .slides {
+      position: absolute;
+      inset: 0;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      display: none;
+      padding: 92px clamp(28px, 8.2vw, 136px) 84px;
+      animation: arrive .35s ease both;
+    }
+
+    .slide.is-active {
+      display: flex;
+    }
+
+    .slide-inner {
+      display: flex;
+      width: 100%;
+      min-height: 0;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .slide-heading {
+      max-width: 900px;
+      margin: 0 0 clamp(26px, 4vh, 42px);
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 13px;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      width: 25px;
+      height: 1px;
+      background: var(--green-deep);
+      content: "";
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h2 {
+      max-width: 850px;
+      margin-bottom: 0;
+      font-size: clamp(32px, 4.4vw, 62px);
+      font-weight: 650;
+      letter-spacing: -.055em;
+      line-height: 1.02;
+    }
+
+    .lede {
+      max-width: 730px;
+      margin: 16px 0 0;
+      color: var(--ink-soft);
+      font-size: clamp(15px, 1.5vw, 19px);
+      line-height: 1.55;
+    }
+
+    .bottombar {
+      gap: 20px;
+    }
+
+    .progress-track {
+      display: flex;
+      flex: 1;
+      gap: 5px;
+      max-width: 400px;
+    }
+
+    .progress-segment {
+      height: 3px;
+      flex: 1;
+      overflow: hidden;
+      border: 0;
+      border-radius: 4px;
+      background: rgba(29, 41, 57, .12);
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .progress-segment.is-past,
+    .progress-segment.is-current {
+      background: var(--green-deep);
+    }
+
+    .slide-count {
+      min-width: 62px;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 11px;
+      text-align: right;
+    }
+
+    .nav-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .slide.is-cover {
+      padding: 102px clamp(28px, 8.2vw, 136px) 84px;
+      background: #edf1f5;
+      color: #1d2939;
+    }
+
+    .is-cover .eyebrow {
+      color: #456b97;
+    }
+
+    .is-cover .eyebrow::before {
+      background: #456b97;
+    }
+
+    .deck.cover-active .brand,
+    .deck.cover-active .top-meta,
+    .deck.cover-active .keyboard-hint,
+    .deck.cover-active .slide-count {
+      color: #596675;
+    }
+
+    .deck.cover-active .brand-mark {
+      border-color: rgba(29, 41, 57, .16);
+      background: rgba(255, 255, 255, .78);
+    }
+
+    .deck.cover-active .topbar,
+    .deck.cover-active .bottombar {
+      border-color: rgba(29, 41, 57, .14);
+    }
+
+    .deck.cover-active .icon-button,
+    .deck.cover-active .arrow-button {
+      border-color: rgba(29, 41, 57, .16);
+      background: rgba(255, 255, 255, .78);
+      color: #1d2939;
+    }
+
+    .deck.cover-active .progress-segment {
+      background: rgba(29, 41, 57, .12);
+    }
+
+    .deck.cover-active .progress-segment.is-past,
+    .deck.cover-active .progress-segment.is-current {
+      background: #456b97;
+    }
+
+    .cover-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(330px, .9fr);
+      align-items: center;
+      gap: clamp(30px, 6vw, 95px);
+    }
+
+    .cover-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 23px;
+      border: 1px solid rgba(69, 107, 151, .22);
+      border-radius: 999px;
+      padding: 8px 13px;
+      color: #456b97;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .cover-kicker span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #456b97;
+      box-shadow: 0 0 9px rgba(69, 107, 151, .25);
+    }
+
+    .deck.cover-active .brand-mark svg circle {
+      fill: #456b97;
+    }
+
+    .is-cover .dot {
+      background: #8b99aa;
+    }
+
+    .is-cover .dot.orange {
+      background: #c39757;
+    }
+
+    .is-cover .dot.green {
+      background: #688a7a;
+    }
+
+    .cover-title {
+      max-width: 800px;
+      margin: 0;
+      font-size: clamp(48px, 7.2vw, 100px);
+      font-weight: 630;
+      letter-spacing: -.075em;
+      line-height: .92;
+    }
+
+    .cover-title em {
+      color: #456b97;
+      font-style: normal;
+    }
+
+    .cover-subtitle {
+      max-width: 680px;
+      margin: 22px 0 30px;
+      color: #526273;
+      font-size: clamp(17px, 1.8vw, 23px);
+      line-height: 1.45;
+    }
+
+    .cover-rule {
+      width: 48px;
+      height: 2px;
+      margin: 0 0 20px;
+      background: #9babbc;
+    }
+
+    .cover-details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 13px 26px;
+      max-width: 540px;
+    }
+
+    .cover-details div {
+      color: #667383;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .cover-details b {
+      display: block;
+      color: #253244;
+      font-size: 12px;
+      font-weight: 550;
+    }
+
+    .cover-art {
+      position: relative;
+      padding: 25px;
+      border: 1px solid rgba(29, 41, 57, .12);
+      border-radius: 20px;
+      background: #ffffff;
+      box-shadow: 0 24px 64px rgba(29, 41, 57, .1);
+      transform: rotate(0deg);
+    }
+
+    .art-top {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 19px;
+      color: #687586;
+      font-family: var(--mono);
+      font-size: 9px;
+      text-transform: uppercase;
+    }
+
+    .art-top strong {
+      color: #26364b;
+      font-family: var(--sans);
+      font-size: 12px;
+      letter-spacing: .04em;
+    }
+
+    .mini-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .mini-column {
+      min-height: 184px;
+      border: 1px solid rgba(29, 41, 57, .09);
+      border-radius: 11px;
+      background: #f4f6f8;
+      padding: 10px;
+    }
+
+    .mini-column-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 11px;
+      color: #435267;
+      font-size: 9px;
+      font-weight: 650;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--blue);
+    }
+
+    .dot.orange {
+      background: var(--orange);
+    }
+
+    .dot.green {
+      background: var(--green);
+    }
+
+    .mini-card {
+      margin-bottom: 8px;
+      border: 1px solid rgba(29, 41, 57, .09);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, .88);
+      padding: 9px 8px;
+    }
+
+    .mini-card b {
+      display: block;
+      margin-bottom: 8px;
+      color: #26364b;
+      font-size: 9px;
+      font-weight: 550;
+      line-height: 1.4;
+    }
+
+    .mini-card span {
+      color: #687586;
+      font-family: var(--mono);
+      font-size: 8px;
+    }
+
+    .art-caption {
+      margin: 15px 0 0;
+      color: #798494;
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .plan-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .plan-item {
+      display: grid;
+      grid-template-columns: 54px 1fr auto;
+      align-items: center;
+      gap: 17px;
+      min-height: 82px;
+      border-bottom: 1px solid var(--line);
+      padding: 13px 4px;
+    }
+
+    .plan-num {
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+
+    .plan-item strong {
+      font-size: clamp(15px, 1.6vw, 20px);
+      font-weight: 590;
+      letter-spacing: -.02em;
+    }
+
+    .plan-item small {
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .context-layout,
+    .question-layout,
+    .product-layout,
+    .collab-layout,
+    .architecture-layout,
+    .security-layout,
+    .future-layout,
+    .conclusion-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      gap: clamp(28px, 5vw, 70px);
+    }
+
+    .context-cards {
+      display: grid;
+      gap: 12px;
+    }
+
+    .context-card {
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 15px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: rgba(255, 255, 255, .47);
+      padding: 17px;
+    }
+
+    .card-index {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 10px;
+      background: #e5ecf5;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .context-card strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 15px;
+      font-weight: 640;
+    }
+
+    .context-card p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .note-panel {
+      position: relative;
+      overflow: hidden;
+      border-radius: 18px;
+      background: #e4ebf3;
+      padding: clamp(25px, 3vw, 43px);
+    }
+
+    .note-panel::after {
+      position: absolute;
+      right: -34px;
+      bottom: -58px;
+      width: 170px;
+      height: 170px;
+      border: 1px solid rgba(69, 107, 151, .18);
+      border-radius: 50%;
+      box-shadow: 0 0 0 20px rgba(69, 107, 151, .04), 0 0 0 40px rgba(69, 107, 151, .035);
+      content: "";
+    }
+
+    .note-panel .small-label {
+      display: block;
+      margin-bottom: 17px;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .note-panel blockquote {
+      position: relative;
+      z-index: 1;
+      margin: 0;
+      font-size: clamp(23px, 3vw, 39px);
+      font-weight: 570;
+      letter-spacing: -.045em;
+      line-height: 1.12;
+    }
+
+    .note-panel blockquote span {
+      color: var(--green-deep);
+    }
+
+    .question-statement {
+      border-left: 3px solid var(--green-deep);
+      padding: 4px 0 4px 24px;
+      font-size: clamp(23px, 3.3vw, 43px);
+      font-weight: 570;
+      letter-spacing: -.045em;
+      line-height: 1.17;
+    }
+
+    .question-statement mark {
+      background: transparent;
+      color: var(--green-deep);
+    }
+
+    .objective-list {
+      display: grid;
+      gap: 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .objective-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      color: var(--ink-soft);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .checkmark {
+      display: grid;
+      width: 22px;
+      height: 22px;
+      flex: 0 0 22px;
+      place-items: center;
+      border-radius: 50%;
+      background: #e5ecf5;
+      color: var(--green-deep);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .method-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      margin-top: 31px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--line);
+      overflow: hidden;
+    }
+
+    .method-strip div {
+      background: rgba(255, 255, 255, .52);
+      padding: 13px 15px;
+    }
+
+    .method-strip small {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .method-strip strong {
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      align-items: stretch;
+      gap: 20px;
+    }
+
+    .flow-step {
+      position: relative;
+      min-height: 195px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: rgba(255, 255, 255, .5);
+      padding: 20px;
+    }
+
+    .flow-step:not(:last-child)::after {
+      position: absolute;
+      top: 35px;
+      right: -18px;
+      z-index: 2;
+      color: var(--green-deep);
+      content: "→";
+      font-size: 20px;
+    }
+
+    .flow-step .step-no {
+      display: block;
+      margin-bottom: 30px;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .flow-step strong {
+      display: block;
+      max-width: 180px;
+      margin-bottom: 8px;
+      font-size: 17px;
+      font-weight: 620;
+      letter-spacing: -.025em;
+    }
+
+    .flow-step p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .workflow-note {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 21px;
+      border-radius: 10px;
+      background: #e5ecf5;
+      padding: 12px 15px;
+      color: var(--ink-soft);
+      font-size: 12px;
+    }
+
+    .workflow-note b {
+      color: var(--ink);
+    }
+
+    .product-layout {
+      grid-template-columns: 1.05fr .95fr;
+    }
+
+    .product-board {
+      border: 1px solid rgba(29, 41, 57, .14);
+      border-radius: 16px;
+      background: #e7edf4;
+      padding: 17px;
+      box-shadow: 0 16px 38px rgba(29, 41, 57, .08);
+    }
+
+    .product-board-head {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      font-size: 11px;
+    }
+
+    .product-board-head strong {
+      font-size: 14px;
+    }
+
+    .board-columns {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .board-col {
+      min-height: 208px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, .62);
+      padding: 9px;
+    }
+
+    .board-col h4 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 2px 0 10px;
+      color: var(--ink-soft);
+      font-size: 9px;
+      text-transform: uppercase;
+    }
+
+    .board-ticket {
+      margin-bottom: 7px;
+      border: 1px solid rgba(29, 41, 57, .09);
+      border-radius: 7px;
+      background: white;
+      padding: 8px;
+    }
+
+    .board-ticket b {
+      display: block;
+      margin-bottom: 9px;
+      font-size: 9px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .ticket-meta {
+      display: flex;
+      justify-content: space-between;
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 8px;
+    }
+
+    .feature-list {
+      display: grid;
+      gap: 15px;
+    }
+
+    .feature-row {
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      gap: 12px;
+      align-items: start;
+    }
+
+    .feature-icon {
+      display: grid;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 9px;
+      background: #e3ebf4;
+      color: var(--green-deep);
+      font-size: 13px;
+    }
+
+    .feature-row strong {
+      display: block;
+      margin-bottom: 3px;
+      font-size: 14px;
+      font-weight: 630;
+    }
+
+    .feature-row p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .view-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 22px;
+    }
+
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 7px 10px;
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .roles {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: rgba(255, 255, 255, .5);
+      overflow: hidden;
+      font-size: 12px;
+    }
+
+    .roles th,
+    .roles td {
+      border-bottom: 1px solid var(--line);
+      padding: 12px 14px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .roles th {
+      background: rgba(227, 235, 244, .82);
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    .roles tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .roles td:first-child {
+      color: var(--ink);
+      font-weight: 650;
+      white-space: nowrap;
+    }
+
+    .roles td:not(:first-child) {
+      color: var(--ink-soft);
+      line-height: 1.45;
+    }
+
+    .collab-aside {
+      display: grid;
+      gap: 13px;
+    }
+
+    .aside-stat {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      border-radius: 12px;
+      background: #e5ecf5;
+      padding: 15px;
+    }
+
+    .aside-stat .big-num {
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 23px;
+    }
+
+    .aside-stat p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .aside-stat b {
+      color: var(--ink);
+    }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: 1fr 50px 1fr 50px 1fr;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .arch-box {
+      min-height: 190px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: rgba(255, 255, 255, .55);
+      padding: 18px;
+    }
+
+    .arch-box.emphasis {
+      border-color: rgba(69, 107, 151, .3);
+      background: #e3ebf4;
+    }
+
+    .arch-box small {
+      display: block;
+      margin-bottom: 22px;
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .arch-box strong {
+      display: block;
+      margin-bottom: 9px;
+      font-size: 18px;
+      letter-spacing: -.03em;
+    }
+
+    .arch-box p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .arch-arrow {
+      color: var(--green-deep);
+      font-size: 27px;
+      text-align: center;
+    }
+
+    .arch-transport {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 8px;
+      color: var(--ink-soft);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .arch-transport span {
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      padding: 6px 11px;
+      background: rgba(255, 255, 255, .45);
+    }
+
+    .arch-transport i {
+      color: var(--green-deep);
+      font-style: normal;
+    }
+
+    .oauth-branch {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: -3px;
+      color: var(--ink-soft);
+      font-size: 10px;
+    }
+
+    .oauth-branch span {
+      border: 1px dashed rgba(29, 41, 57, .2);
+      border-radius: 99px;
+      padding: 7px 11px;
+    }
+
+    .security-items {
+      display: grid;
+      gap: 10px;
+    }
+
+    .security-item {
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
+      border-bottom: 1px solid var(--line);
+      padding: 0 0 10px;
+    }
+
+    .security-item:last-child {
+      border-bottom: 0;
+    }
+
+    .security-item .shield {
+      display: grid;
+      width: 27px;
+      height: 27px;
+      flex: 0 0 27px;
+      place-items: center;
+      border-radius: 9px;
+      background: #e3ebf4;
+      color: var(--green-deep);
+      font-size: 12px;
+    }
+
+    .security-item strong {
+      display: block;
+      margin-bottom: 3px;
+      font-size: 12px;
+    }
+
+    .security-item p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 10px;
+      line-height: 1.45;
+    }
+
+    .test-panel {
+      border-radius: 15px;
+      background: #233146;
+      color: #f6f8fc;
+      padding: 21px;
+    }
+
+    .test-panel small {
+      display: block;
+      margin-bottom: 14px;
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+
+    .test-panel h3 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      font-weight: 580;
+    }
+
+    .test-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .test-tags span {
+      border: 1px solid rgba(246, 248, 252, .18);
+      border-radius: 99px;
+      padding: 6px 8px;
+      color: #dbe3ed;
+      font-family: var(--mono);
+      font-size: 8px;
+    }
+
+    .test-panel p {
+      margin: 14px 0 0;
+      color: #bac7d6;
+      font-size: 9px;
+      line-height: 1.5;
+    }
+
+    .future-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .future-phase {
+      display: grid;
+      grid-template-columns: 90px 1fr;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 12px;
+    }
+
+    .future-phase:last-child {
+      border: 0;
+    }
+
+    .phase-label {
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .future-phase strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 14px;
+      font-weight: 630;
+    }
+
+    .future-phase p {
+      margin: 0;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .scope-panel {
+      border-radius: 16px;
+      background: #e4ebf3;
+      padding: 23px;
+    }
+
+    .scope-panel h3 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    .scope-panel ul {
+      display: grid;
+      gap: 9px;
+      margin: 0;
+      padding-left: 17px;
+      color: var(--ink-soft);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .conclusion-card {
+      border-radius: 18px;
+      background: #233146;
+      color: #f8fafc;
+      padding: clamp(25px, 4vw, 45px);
+    }
+
+    .conclusion-card .eyebrow {
+      color: var(--green);
+    }
+
+    .conclusion-card .eyebrow::before {
+      background: var(--green);
+    }
+
+    .conclusion-card h3 {
+      max-width: 580px;
+      margin: 0 0 17px;
+      font-size: clamp(28px, 3.8vw, 48px);
+      font-weight: 560;
+      letter-spacing: -.05em;
+      line-height: 1.05;
+    }
+
+    .conclusion-card p {
+      max-width: 560px;
+      margin: 0;
+      color: #c9d3df;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .question-card {
+      display: flex;
+      min-height: 250px;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, .53);
+      padding: 24px;
+    }
+
+    .question-card span {
+      color: var(--green-deep);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .question-card strong {
+      font-size: clamp(32px, 4vw, 52px);
+      font-weight: 580;
+      letter-spacing: -.06em;
+    }
+
+    .question-card small {
+      color: var(--ink-soft);
+      font-size: 11px;
+    }
+
+    .slide-source {
+      margin-top: 19px;
+      color: #798494;
+      font-family: var(--mono);
+      font-size: 8px;
+    }
+
+    @keyframes arrive {
+      from {
+        opacity: .4;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 900px) {
+      .slide {
+        padding-right: 6vw;
+        padding-left: 6vw;
+      }
+
+      .slide-inner {
+        justify-content: flex-start;
+        overflow-y: auto;
+        padding: 10px 3px;
+        scrollbar-width: thin;
+      }
+
+      .cover-grid,
+      .context-layout,
+      .question-layout,
+      .product-layout,
+      .collab-layout,
+      .architecture-layout,
+      .security-layout,
+      .future-layout,
+      .conclusion-layout {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .cover-art {
+        display: none;
+      }
+
+      .slide-heading {
+        margin-bottom: 22px;
+      }
+
+      .flow {
+        gap: 10px;
+      }
+
+      .flow-step {
+        padding: 14px;
+      }
+
+      .architecture {
+        grid-template-columns: 1fr 25px 1fr 25px 1fr;
+      }
+
+      .arch-box {
+        min-height: 160px;
+        padding: 12px;
+      }
+
+      .arch-box strong {
+        font-size: 15px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .deck {
+        min-height: 420px;
+      }
+
+      .topbar {
+        height: 54px;
+      }
+
+      .bottombar {
+        height: 50px;
+      }
+
+      .brand {
+        font-size: 10px;
+      }
+
+      .brand-mark {
+        width: 24px;
+        height: 24px;
+      }
+
+      .top-meta,
+      .keyboard-hint {
+        display: none;
+      }
+
+      .slide,
+      .slide.is-cover {
+        padding: 73px 24px 65px;
+      }
+
+      .slide-inner {
+        justify-content: flex-start;
+        overflow-y: auto;
+        padding: 15px 0;
+        scrollbar-width: thin;
+      }
+
+      .slide-heading {
+        margin-bottom: 20px;
+      }
+
+      h2 {
+        font-size: 34px;
+      }
+
+      .plan-grid {
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+
+      .plan-item {
+        min-height: 57px;
+        grid-template-columns: 35px 1fr auto;
+      }
+
+      .context-layout,
+      .question-layout,
+      .product-layout,
+      .collab-layout,
+      .architecture-layout,
+      .security-layout,
+      .future-layout,
+      .conclusion-layout {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .method-strip {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .flow {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .flow-step {
+        min-height: 145px;
+      }
+
+      .flow-step .step-no {
+        margin-bottom: 16px;
+      }
+
+      .flow-step:not(:last-child)::after {
+        display: none;
+      }
+
+      .board-columns {
+        grid-template-columns: 1fr 1fr 1fr;
+      }
+
+      .board-col {
+        min-height: 165px;
+        padding: 6px;
+      }
+
+      .architecture {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+
+      .arch-box {
+        min-height: auto;
+      }
+
+      .arch-box small {
+        margin-bottom: 9px;
+      }
+
+      .arch-arrow {
+        transform: rotate(90deg);
+      }
+
+      .arch-transport {
+        grid-column: auto;
+        flex-wrap: wrap;
+      }
+
+      .oauth-branch {
+        grid-column: auto;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+
+      .security-layout {
+        gap: 16px;
+      }
+
+      .future-phase {
+        grid-template-columns: 69px 1fr;
+        gap: 8px;
+      }
+
+      .conclusion-card {
+        padding: 24px;
+      }
+
+      .question-card {
+        min-height: 185px;
+      }
+
+      .progress-track {
+        max-width: none;
+      }
+
+      .slide-count {
+        min-width: 50px;
+        font-size: 9px;
+      }
+
+      .arrow-button,
+      .icon-button {
+        width: 31px;
+        height: 31px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+      }
+    }
+
+    .deck:fullscreen {
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="deck" id="deck" aria-label="Présentation de l’application Taskio">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">
+            <path d="M5 6.5h14M5 12h9M5 17.5h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="18" cy="17.5" r="2.5" fill="#456b97" />
+          </svg></span><span>Taskio</span></div>
+      <div class="top-meta" id="sectionLabel">TASKIO · GESTION COLLABORATIVE DES TÂCHES</div>
+      <div class="top-actions">
+        <span class="keyboard-hint">F · plein écran</span>
+        <button class="icon-button" id="fullscreenButton" type="button" aria-label="Passer en plein écran (F)"
+          title="Plein écran (F)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3" />
+          </svg></button>
+      </div>
+    </header>
+
+    <div class="slides" id="slides">
+      <section class="slide is-cover is-active" data-title="Taskio : gestion collaborative des tâches"
+        aria-roledescription="diapositive" aria-label="Diapositive 1 : Taskio, gestion collaborative des tâches">
+        <div class="slide-inner cover-grid">
+          <div>
+            <h1 class="cover-title">Taskio<br><em>Gestion des tâches</em></h1>
+            <p class="cover-subtitle">Plateforme web pour organiser les tâches, suivre leur avancement et coordonner une
+              équipe.</p>
+            <div class="cover-rule"></div>
+            <div class="cover-details">
+              <div><b>Présenté par</b>Bizougarn Ziyad <br /> Mohssine Baraou</div>
+              <div><b>Professeur</b>Azzeddine Idhmad</div>
+              <div><b>Établissement</b>Ecole superieure de technologie d'Agadir</div>
+              <div><b>Année universitaire</b>2026–2027</div>
+            </div>
+          </div>
+          <div class="cover-art" aria-label="Illustration d'un tableau de tâches">
+            <div class="art-top"><strong>Un espace, une équipe</strong><span>APERÇU DU TABLEAU</span></div>
+            <div class="mini-board">
+              <div class="mini-column">
+                <div class="mini-column-title"><i class="dot"></i>À faire</div>
+                <div class="mini-card"><b>Définir le besoin</b><span>PRIORITÉ · HAUTE</span></div>
+                <div class="mini-card"><b>Préparer le contenu</b><span>ÉCHÉANCE · 18/06</span></div>
+              </div>
+              <div class="mini-column">
+                <div class="mini-column-title"><i class="dot orange"></i>En cours</div>
+                <div class="mini-card"><b>Construire l’interface</b><span>ASSIGNÉ · AM</span></div>
+              </div>
+              <div class="mini-column">
+                <div class="mini-column-title"><i class="dot green"></i>Terminé</div>
+                <div class="mini-card"><b>Valider le périmètre</b><span>STATUT · FAIT</span></div>
+              </div>
+            </div>
+            <p class="art-caption">VISUALISATION CONCEPTUELLE · TASKIO</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Plan de la présentation" aria-roledescription="diapositive"
+        aria-label="Diapositive 2 : Plan de la présentation">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">Plan</p>
+            <h2>Plan de la présentation</h2>
+            <p class="lede">Les étapes de l’analyse du besoin, de la réalisation et des évolutions proposées.</p>
+          </div>
+          <div class="plan-grid">
+            <div class="plan-item"><span class="plan-num">01</span><strong>Contexte et
+                problématique</strong><small>03–04</small></div>
+            <div class="plan-item"><span class="plan-num">02</span><strong>Fonctionnement et
+                fonctionnalités</strong><small>05–06</small></div>
+            <div class="plan-item"><span class="plan-num">03</span><strong>Collaboration et contrôle des
+                accès</strong><small>07</small></div>
+            <div class="plan-item"><span class="plan-num">04</span><strong>Architecture de
+                l’application</strong><small>08</small></div>
+            <div class="plan-item"><span class="plan-num">05</span><strong>Sécurité et tests</strong><small>09</small>
+            </div>
+            <div class="plan-item"><span class="plan-num">06</span><strong>Évolutions et
+                conclusion</strong><small>10–11</small></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Contexte : suivi des tâches d’équipe" aria-roledescription="diapositive"
+        aria-label="Diapositive 3 : Contexte du suivi des tâches d’équipe">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">01 · Contexte</p>
+            <h2>Contexte : centraliser le suivi des tâches d’équipe</h2>
+            <p class="lede">Dans une équipe, les tâches, les responsables et les échéances doivent rester visibles au
+              même endroit.</p>
+          </div>
+          <div class="context-layout">
+            <div class="context-cards">
+              <article class="context-card"><span class="card-index">A</span>
+                <div><strong>Centraliser l’information</strong>
+                  <p>Réunir les tâches d’un projet dans un espace de travail commun.</p>
+                </div>
+              </article>
+              <article class="context-card"><span class="card-index">B</span>
+                <div><strong>Rendre l’avancement lisible</strong>
+                  <p>Identifier rapidement les éléments à faire, en cours, en revue ou terminés.</p>
+                </div>
+              </article>
+              <article class="context-card"><span class="card-index">C</span>
+                <div><strong>Coordonner les responsabilités</strong>
+                  <p>Associer les tâches, les personnes concernées et les dates cibles.</p>
+                </div>
+              </article>
+            </div>
+            <aside class="note-panel"><span class="small-label">Problème traité</span>
+              <blockquote>Comment garder une vue commune du travail sans perdre la <span>maîtrise des accès</span> à
+                chaque espace ?</blockquote>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Problématique et objectifs de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 4 : Problématique et objectifs de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">02 · Problématique</p>
+            <h2>Problématique : centraliser le suivi et contrôler les accès</h2>
+          </div>
+          <div class="question-layout">
+            <div class="question-statement">Comment concevoir une application web centralisée qui facilite le suivi des
+              tâches et la coordination d’une équipe, tout en assurant la <mark>séparation des espaces</mark> et le
+              <mark>contrôle des droits d’accès</mark> ?
+            </div>
+            <ul class="objective-list">
+              <li><span class="checkmark">✓</span><span>Modéliser tâches, échéances, priorités et étapes du flux de
+                  travail.</span></li>
+              <li><span class="checkmark">✓</span><span>Fournir des vues adaptées au suivi et à la planification.</span>
+              </li>
+              <li><span class="checkmark">✓</span><span>Permettre le partage d’espaces avec invitation et
+                  acceptation.</span></li>
+              <li><span class="checkmark">✓</span><span>Protéger les opérations selon l’identité et le rôle de
+                  l’utilisateur.</span></li>
+            </ul>
+          </div>
+          <div class="method-strip">
+            <div><small>1 · ANALYSER</small><strong>Besoin fonctionnel</strong></div>
+            <div><small>2 · MODÉLISER</small><strong>Données et rôles</strong></div>
+            <div><small>3 · RÉALISER</small><strong>Interface et API</strong></div>
+            <div><small>4 · CONTRÔLER</small><strong>Scénarios automatisés</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Fonctionnement de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 5 : Fonctionnement de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">03 · Fonctionnement</p>
+            <h2>Fonctionnement : de la création au suivi des tâches</h2>
+            <p class="lede">Taskio relie l’organisation individuelle des tâches à leur exécution dans un espace partagé.
+            </p>
+          </div>
+          <div class="flow">
+            <article class="flow-step"><span class="step-no">ÉTAPE 01</span><strong>Créer un espace</strong>
+              <p>Commencer dans son espace personnel ou préparer un espace de groupe.</p>
+            </article>
+            <article class="flow-step"><span class="step-no">ÉTAPE 02</span><strong>Décrire le travail</strong>
+              <p>Ajouter un titre, une description, une priorité et une échéance.</p>
+            </article>
+            <article class="flow-step"><span class="step-no">ÉTAPE 03</span><strong>Suivre l’avancement</strong>
+              <p>Faire évoluer les tâches sur le tableau selon leur statut.</p>
+            </article>
+            <article class="flow-step"><span class="step-no">ÉTAPE 04</span><strong>Coordonner l’équipe</strong>
+              <p>Inviter un membre, attribuer une tâche et recevoir les notifications.</p>
+            </article>
+          </div>
+          <div class="workflow-note"><span class="checkmark">↗</span><span><b>Principe de conception :</b> rapprocher le
+              contexte du projet et les informations nécessaires à l’action.</span></div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Fonctionnalités de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 6 : Fonctionnalités de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">03 · Fonctions disponibles</p>
+            <h2>Fonctionnalités réalisées dans Taskio</h2>
+          </div>
+          <div class="product-layout">
+            <div class="product-board" aria-label="Exemple illustratif de tableau Kanban">
+              <div class="product-board-head"><strong>Tableau du projet</strong><span>Vue Kanban</span></div>
+              <div class="board-columns">
+                <div class="board-col">
+                  <h4><i class="dot"></i>À faire</h4>
+                  <div class="board-ticket"><b>Définir le périmètre</b>
+                    <div class="ticket-meta"><span>HAUTE</span><span>18 JUIN</span></div>
+                  </div>
+                  <div class="board-ticket"><b>Préparer les contenus</b>
+                    <div class="ticket-meta"><span>MOYENNE</span><span>20 JUIN</span></div>
+                  </div>
+                </div>
+                <div class="board-col">
+                  <h4><i class="dot orange"></i>En cours</h4>
+                  <div class="board-ticket"><b>Développer l’interface</b>
+                    <div class="ticket-meta"><span>URGENTE</span><span>AM</span></div>
+                  </div>
+                </div>
+                <div class="board-col">
+                  <h4><i class="dot green"></i>Terminé</h4>
+                  <div class="board-ticket"><b>Valider les besoins</b>
+                    <div class="ticket-meta"><span>FAIT</span><span>✓</span></div>
+                  </div>
+                </div>
+              </div>
+              <p class="slide-source">Illustration de présentation · les données ne sont pas des données de production.
+              </p>
+            </div>
+            <div>
+              <div class="feature-list">
+                <div class="feature-row"><span class="feature-icon">▦</span>
+                  <div><strong>Tableau Kanban</strong>
+                    <p>Cinq statuts, déplacement des cartes et modification des tâches.</p>
+                  </div>
+                </div>
+                <div class="feature-row"><span class="feature-icon">◷</span>
+                  <div><strong>Planification</strong>
+                    <p>Agenda hebdomadaire et échéances, avec indicateurs de priorité.</p>
+                  </div>
+                </div>
+                <div class="feature-row"><span class="feature-icon">◉</span>
+                  <div><strong>Synthèse</strong>
+                    <p>Comptages par statut, priorités, responsables et échéances.</p>
+                  </div>
+                </div>
+                <div class="feature-row"><span class="feature-icon">↥</span>
+                  <div><strong>Pièces jointes</strong>
+                    <p>Ajout, aperçu d’images et téléchargement depuis une tâche.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="view-pills"><span class="pill">BOARD</span><span class="pill">SYNTHÈSE</span><span
+                  class="pill">AGENDA HEBDOMADAIRE</span><span class="pill">RECHERCHE & FILTRES</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Collaboration et contrôle des accès" aria-roledescription="diapositive"
+        aria-label="Diapositive 7 : Collaboration et contrôle des accès">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">04 · Collaboration</p>
+            <h2>Invitations, rôles et contrôle des accès</h2>
+            <p class="lede">L’accès aux tâches d’un groupe dépend de l’appartenance acceptée à son espace.</p>
+          </div>
+          <div class="collab-layout">
+            <table class="roles">
+              <thead>
+                <tr>
+                  <th>Rôle / état</th>
+                  <th>Capacités principales</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Admin (initialement propriétaire)</td>
+                  <td>Gérer l’espace, inviter, attribuer des tâches et transférer le rôle d’admin.</td>
+                </tr>
+                <tr>
+                  <td>Membre accepté</td>
+                  <td>Accéder aux tâches partagées et intervenir selon les règles de l’espace.</td>
+                </tr>
+                <tr>
+                  <td>Invitation en attente</td>
+                  <td>Aucun accès au groupe avant acceptation ; invitation à accepter ou refuser.</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="collab-aside">
+              <div class="aside-stat"><span class="big-num">01</span>
+                <p><b>Invitation</b><br>adressée à un compte Taskio existant.</p>
+              </div>
+              <div class="aside-stat"><span class="big-num">02</span>
+                <p><b>Acceptation</b><br>l’espace partagé devient visible au membre.</p>
+              </div>
+              <div class="aside-stat"><span class="big-num">03</span>
+                <p><b>Gouvernance</b><br>l’admin peut déléguer ses responsabilités.</p>
+              </div>
+              <div class="view-pills"><span class="pill">NOTIFICATIONS</span><span class="pill">ESPACES
+                  FAVORIS</span><span class="pill">ARCHIVAGE</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Architecture technique de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 8 : Architecture technique de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">05 · Architecture</p>
+            <h2>Architecture technique : interface, API et base de données</h2>
+          </div>
+          <div class="architecture-layout">
+            <div class="architecture">
+              <article class="arch-box"><small>CLIENT WEB</small><strong>React</strong>
+                <p>Pages publiques, authentification et tableau de bord.<br>Navigation et état de l’interface.</p>
+              </article>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <article class="arch-box emphasis"><small>LOGIQUE MÉTIER</small><strong>Laravel API</strong>
+                <p>Routes JSON, validation, autorisations, sessions et flux OAuth.</p>
+              </article>
+              <div class="arch-arrow" aria-hidden="true">→</div>
+              <article class="arch-box"><small>DONNÉES & FICHIERS</small><strong>SQLite + stockage</strong>
+                <p>Comptes, tâches, groupes, notifications et fichiers associés.</p>
+              </article>
+              <div class="arch-transport"><span>HTTP · API REST</span><i>↔</i><span>JSON</span><i>·</i><span>COOKIE DE
+                  SESSION + CSRF</span></div>
+              <div class="oauth-branch"><span>OAuth via Socialite</span><span>Google</span><span>GitHub</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Sécurité et tests de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 9 : Sécurité et tests de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">06 · Sécurité et qualité</p>
+            <h2>Sécurité et tests de l’application</h2>
+          </div>
+          <div class="security-layout">
+            <div class="security-items">
+              <div class="security-item"><span class="shield">✓</span>
+                <div><strong>Authentification</strong>
+                  <p>Session Laravel, cookies avec credentials et jeton CSRF pour les requêtes mutantes.</p>
+                </div>
+              </div>
+              <div class="security-item"><span class="shield">✓</span>
+                <div><strong>Validation et limitation</strong>
+                  <p>Entrées contrôlées et routes de connexion / inscription limitées à 5 requêtes par minute.</p>
+                </div>
+              </div>
+              <div class="security-item"><span class="shield">✓</span>
+                <div><strong>Contrôle d’accès</strong>
+                  <p>Vérification de l’utilisateur, de l’appartenance acceptée et des droits d’administration.</p>
+                </div>
+              </div>
+              <div class="security-item"><span class="shield">✓</span>
+                <div><strong>Connexion sociale</strong>
+                  <p>Google et GitHub ; le callback vérifie l’adresse e-mail communiquée par le fournisseur.</p>
+                </div>
+              </div>
+            </div>
+            <aside class="test-panel"><small>Tests PHPUnit présents dans le dépôt</small>
+              <h3>Scénarios couverts par domaine</h3>
+              <div class="test-tags">
+                <span>AUTHENTIFICATION</span><span>OAUTH</span><span>TÂCHES</span><span>GROUPES</span><span>ESPACES</span><span>API
+                  HEALTH</span>
+              </div>
+              <p>Le dépôt contient des tests fonctionnels pour ces parcours. Cette présentation décrit leur périmètre ;
+                elle ne constitue pas un compte rendu d’exécution.</p>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Perspectives d’évolution de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 10 : Perspectives d’évolution de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">07 · Suite du projet</p>
+            <h2>Fonctions à ajouter à Taskio</h2>
+            <p class="lede">Le périmètre actuel peut s’étendre vers une collaboration plus riche et une exploitation à
+              plus grande échelle.</p>
+          </div>
+          <div class="future-layout">
+            <div class="future-list">
+              <div class="future-phase"><span class="phase-label">ÉTAPE 1</span>
+                <div><strong>Communication autour des tâches</strong>
+                  <p>Commentaires, historique d’activité et notifications par e-mail.</p>
+                </div>
+              </div>
+              <div class="future-phase"><span class="phase-label">ÉTAPE 2</span>
+                <div><strong>Déploiement et référencement</strong>
+                  <p>Déployer l’application dans un environnement de production et améliorer son référencement naturel
+                    (SEO).</p>
+                </div>
+              </div>
+              <div class="future-phase"><span class="phase-label">ÉTAPE 3</span>
+                <div><strong>Qualité et évolutivité</strong>
+                  <p>Renforcer l’accessibilité, l’internationalisation, les sauvegardes et le stockage à mesure de la
+                    croissance.</p>
+                </div>
+              </div>
+            </div>
+            <aside class="scope-panel">
+              <h3>Fonctions présentes et à développer</h3>
+              <ul>
+                <li>L’agenda hebdomadaire affiche déjà les tâches selon leur échéance.</li>
+                <li>Les commentaires et les jalons de projet structurés restent à développer.</li>
+                <li>La vue Gantt proposée montrerait les phases et dépendances sur une période plus longue.</li>
+                <li>Les invitations ciblent les comptes Taskio déjà créés.</li>
+                <li>Les exigences de production (hébergement, sauvegardes, stockage évolutif) restent à définir.</li>
+              </ul>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Bilan et conclusion de Taskio" aria-roledescription="diapositive"
+        aria-label="Diapositive 11 : Bilan et conclusion de Taskio">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <p class="eyebrow">08 · Conclusion</p>
+            <h2>Bilan du projet Taskio</h2>
+          </div>
+          <div class="conclusion-layout">
+            <article class="conclusion-card">
+              <p class="eyebrow">Bilan</p>
+              <h3>Taskio transforme une liste de tâches en espace de travail partagé.</h3>
+              <p>Le projet met en œuvre un cycle de gestion des tâches, plusieurs vues de suivi, des espaces de groupe
+                et des contrôles d’accès portés par une API Laravel. Les prochaines étapes peuvent enrichir les échanges
+                et la planification avancée.</p>
+            </article>
+            <aside class="question-card"><span>Merci pour votre attention</span><strong>Questions
+                ?</strong><small>Taskio · Gestion collaborative de tâches</small></aside>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="bottombar">
+      <div class="keyboard-hint">← → NAVIGUER&nbsp;&nbsp; · &nbsp;&nbsp;F PLEIN ÉCRAN</div>
+      <div class="progress-track" id="progressTrack" aria-label="Progression de la présentation"></div>
+      <div class="slide-count" id="slideCount" aria-live="polite">01 / 11</div>
+      <div class="nav-controls">
+        <button class="arrow-button" id="previousButton" type="button" aria-label="Diapositive précédente"
+          title="Précédente (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5m7 7-7-7 7-7" />
+          </svg></button>
+        <button class="arrow-button" id="nextButton" type="button" aria-label="Diapositive suivante"
+          title="Suivante (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14m-7-7 7 7-7 7" />
+          </svg></button>
+      </div>
+    </footer>
+  </main>
+  <script>
+    (() => {
+      const slides = [...document.querySelectorAll('.slide')];
+      const deck = document.getElementById('deck');
+      const progressTrack = document.getElementById('progressTrack');
+      const slideCount = document.getElementById('slideCount');
+      const sectionLabel = document.getElementById('sectionLabel');
+      const fullscreenButton = document.getElementById('fullscreenButton');
+      let activeIndex = 0;
+
+      const segments = slides.map((slide, index) => {
+        const button = document.createElement('button');
+        button.className = 'progress-segment';
+        button.type = 'button';
+        button.setAttribute('aria-label', `Aller à la diapositive ${index + 1} : ${slide.dataset.title}`);
+        button.addEventListener('click', () => showSlide(index));
+        progressTrack.append(button);
+        return button;
+      });
+
+      function showSlide(nextIndex) {
+        activeIndex = Math.max(0, Math.min(slides.length - 1, nextIndex));
+        deck.classList.toggle('cover-active', activeIndex === 0);
+        slides.forEach((slide, index) => {
+          const isActive = index === activeIndex;
+          slide.classList.toggle('is-active', isActive);
+          slide.setAttribute('aria-hidden', String(!isActive));
+          segments[index].classList.toggle('is-current', isActive);
+          segments[index].classList.toggle('is-past', index < activeIndex);
+          segments[index].setAttribute('aria-current', isActive ? 'step' : 'false');
+        });
+        slideCount.textContent = `${String(activeIndex + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+        sectionLabel.textContent = `${slides[activeIndex].dataset.title.toLocaleUpperCase('fr-FR')} · 2026–2027`;
+        document.title = `${slides[activeIndex].dataset.title} — Taskio`;
+        history.replaceState(null, '', `#slide-${activeIndex + 1}`);
+      }
+
+      function toggleFullscreen() {
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.();
+        } else {
+          document.documentElement.requestFullscreen?.();
+        }
+      }
+
+      document.getElementById('previousButton').addEventListener('click', () => showSlide(activeIndex - 1));
+      document.getElementById('nextButton').addEventListener('click', () => showSlide(activeIndex + 1));
+      fullscreenButton.addEventListener('click', toggleFullscreen);
+      document.addEventListener('fullscreenchange', () => {
+        const isFullscreen = Boolean(document.fullscreenElement);
+        fullscreenButton.setAttribute('aria-label', isFullscreen ? 'Quitter le plein écran (Échap)' : 'Passer en plein écran (F)');
+        fullscreenButton.title = isFullscreen ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)';
+      });
+      document.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === ' ') {
+          event.preventDefault();
+          showSlide(activeIndex + 1);
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          showSlide(activeIndex - 1);
+        } else if (event.key === 'Home') {
+          showSlide(0);
+        } else if (event.key === 'End') {
+          showSlide(slides.length - 1);
+        } else if (event.key.toLowerCase() === 'f') {
+          event.preventDefault();
+          toggleFullscreen();
+        }
+      });
+
+      const initialSlide = Number(location.hash.match(/^#slide-(\d+)$/)?.[1]);
+      showSlide(Number.isInteger(initialSlide) && initialSlide > 0 ? initialSlide - 1 : 0);
+    })();
+  </script>
+</body>
+
+</html>
