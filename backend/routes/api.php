@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\GroupController;
 use App\Http\Controllers\Api\GroupInvitationController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\WorkflowNotificationController;
 use App\Http\Controllers\Api\WorkspaceController;
@@ -14,6 +15,7 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,
 Route::get('/user', [AuthController::class, 'user']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::post('/profile', [ProfileController::class, 'update']);
     Route::get('/groups', [GroupController::class, 'index']);
     Route::post('/groups', [GroupController::class, 'store']);
     Route::get('/personal-workspace', [WorkspaceController::class, 'personal']);
@@ -24,6 +26,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/workspace/invitations', [GroupController::class, 'inviteToWorkspace']);
     Route::post('/groups/{group}/invitations', [GroupController::class, 'invite']);
     Route::put('/groups/{group}/admin', [GroupController::class, 'transferAdmin']);
+    Route::delete('/groups/{group}/members/{member}', [GroupController::class, 'removeMember']);
+    Route::delete('/groups/{group}/leave', [GroupController::class, 'leave']);
     Route::patch('/groups/{group}/settings', [WorkspaceController::class, 'update']);
     Route::patch('/groups/{group}/starred', [WorkspaceController::class, 'starred']);
     Route::patch('/groups/{group}/archive', [WorkspaceController::class, 'archive']);

@@ -10,6 +10,7 @@ use App\Models\WorkGroup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -183,6 +184,87 @@ class GroupController extends Controller
         return response()->json(['group' => $this->groupData($group->refresh(), $request->user())]);
     }
 
+    public function removeMember(Request $request, int $groupId, int $memberId): JsonResponse
+    {
+        $this->accessibleGroup($request, $groupId);
+        $group = DB::transaction(function () use ($request, $groupId, $memberId): WorkGroup {
+            $group = WorkGroup::query()->lockForUpdate()->findOrFail($groupId);
+            abort_unless($group->memberships()
+                ->where('user_id', $request->user()->id)
+                ->where('status', 'accepted')
+                ->exists(), 404);
+            abort_unless($group->admin_id === $request->user()->id, 403);
+            abort_if($memberId === $group->admin_id, 422, 'The group admin cannot be removed.');
+
+            $membership = $group->memberships()
+                ->where('user_id', $memberId)
+                ->where('status', 'accepted')
+                ->firstOrFail();
+            $group->tasks()->where('assignee_id', $memberId)->update(['assignee_id' => null]);
+            $membership->delete();
+
+            return $group;
+        });
+        return response()->json(['group' => $this->groupData($group, $request->user())]);
+    }
+
+    public function leave(Request $request, int $groupId): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+        ]);
+        $user = $request->user();
+        $taskIdsToClean = [];
+        $deleted = DB::transaction(function () use ($groupId, $user, $validated, &$taskIdsToClean): bool {
+            $group = WorkGroup::query()->lockForUpdate()->findOrFail($groupId);
+            $membership = $group->memberships()
+                ->where('user_id', $user->id)
+                ->where('status', 'accepted')
+                ->firstOrFail();
+
+            if ($group->admin_id === $user->id) {
+                $otherMembers = $group->memberships()
+                    ->where('status', 'accepted')
+                    ->where('user_id', '!=', $user->id)
+                    ->get();
+
+                if ($otherMembers->isNotEmpty()) {
+                    $successorId = $validated['user_id'] ?? null;
+                    $successorIsMember = $successorId
+                        && $otherMembers->contains(fn (GroupMembership $member) => (int) $member->user_id === (int) $successorId);
+
+                    if (! $successorIsMember) {
+                        throw ValidationException::withMessages([
+                            'user_id' => 'Choose an accepted collaborator to become the new admin before leaving.',
+                        ]);
+                    }
+
+                    $updates = ['admin_id' => $successorId];
+                    if ((int) $group->owner_id === (int) $user->id) {
+                        $updates['owner_id'] = $successorId;
+                    }
+                    $group->update($updates);
+                } else {
+                    $taskIdsToClean = $group->tasks()->pluck('id')->all();
+                    $group->delete();
+
+                    return true;
+                }
+            }
+
+            $group->tasks()->where('assignee_id', $user->id)->update(['assignee_id' => null]);
+            $membership->delete();
+
+            return false;
+        });
+
+        foreach ($taskIdsToClean as $taskId) {
+            Storage::disk('local')->deleteDirectory("task-attachments/{$taskId}");
+        }
+
+        return response()->json(['deleted' => $deleted]);
+    }
+
     private function accessibleGroup(Request $request, int $groupId): WorkGroup
     {
         return WorkGroup::query()
@@ -199,11 +281,12 @@ class GroupController extends Controller
         $members = $group->members()
             ->wherePivot('status', 'accepted')
             ->orderBy('name')
-            ->get(['users.id', 'users.name', 'users.email'])
+            ->get(['users.id', 'users.name', 'users.email', 'users.avatar_path'])
             ->map(fn (User $member) => [
                 'id' => $member->id,
                 'name' => $member->name,
                 'email' => $member->email,
+                'avatar_url' => $member->avatar_url,
             ]);
 
         $data = [

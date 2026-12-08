@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Task;
 use App\Models\User;
+use App\Models\WorkflowNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -135,5 +136,58 @@ class TaskTest extends TestCase
                 'status' => 'done',
             ])->assertOk()
             ->assertJsonPath('task.status', 'done');
+    }
+
+    public function test_admin_must_justify_returning_review_task_and_assignee_is_notified(): void
+    {
+        $admin = User::create([
+            'name' => 'Group Admin',
+            'email' => 'admin@example.com',
+            'password' => 'correct-horse-battery',
+        ]);
+        $assignee = User::create([
+            'name' => 'Contributor',
+            'email' => 'contributor@example.com',
+            'password' => 'correct-horse-battery',
+        ]);
+        $group = $this->actingAs($admin)->postJson('/api/workspace/invitations', [
+            'email' => $assignee->email,
+        ])->assertCreated()->json('group');
+        $invitation = $this->actingAs($assignee)
+            ->getJson('/api/invitations')
+            ->json('invitations.0');
+        $this->postJson('/api/invitations/'.$invitation['id'].'/accept')->assertOk();
+
+        $task = $this->actingAs($admin)->postJson('/api/tasks', [
+            'group_id' => $group['id'],
+            'title' => 'Review acceptance criteria',
+            'status' => 'review',
+            'assignee_id' => $assignee->id,
+        ])->assertCreated()->json('task');
+
+        $this->patchJson('/api/tasks/'.$task['id'].'?group_id='.$group['id'], [
+            'status' => 'todo',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['review_justification']);
+
+        $this->assertDatabaseHas('tasks', [
+            'id' => $task['id'],
+            'status' => 'review',
+            'review_justification' => null,
+        ]);
+
+        $reason = 'Please include the missing acceptance criteria and attach a test result.';
+        $this->patchJson('/api/tasks/'.$task['id'].'?group_id='.$group['id'], [
+            'status' => 'todo',
+            'review_justification' => $reason,
+        ])->assertOk()
+            ->assertJsonPath('task.status', 'todo')
+            ->assertJsonPath('task.review_justification', $reason);
+
+        $notification = WorkflowNotification::query()
+            ->where('user_id', $assignee->id)
+            ->where('type', 'task_returned_to_todo')
+            ->firstOrFail();
+        $this->assertStringContainsString($reason, $notification->message);
     }
 }

@@ -36,7 +36,7 @@ To enable Google and GitHub sign-in, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECR
 - Google: `http://localhost:8000/auth/google/callback`
 - GitHub: `http://localhost:8000/auth/github/callback`
 
-Set `FRONTEND_URL` to the exact frontend origin so CORS and OAuth redirects match it. Run `php artisan migrate` after changing or pulling migrations.
+Set `FRONTEND_URL` to the exact frontend origin so CORS and OAuth redirects match it. Run `php artisan migrate` after changing or pulling migrations, and run `php artisan storage:link` to serve uploaded profile photos.
 
 ## About Laravel
 

@@ -75,6 +75,14 @@ function initials(name = '') {
     .join('')
 }
 
+function ProfileAvatar({ user, className = 'profile-avatar', title }) {
+  return (
+    <span aria-hidden="true" className={className} title={title}>
+      {user.avatar_url ? <img alt="" className="avatar-image" src={user.avatar_url} /> : initials(user.name)}
+    </span>
+  )
+}
+
 function formatDueDate(value) {
   if (!value) return 'No due date'
 
@@ -197,7 +205,7 @@ function WeeklySchedule({ days, tasks, todayKey, isArchived, canEditTask, onOpen
                           </span>
                           <span className={`schedule-task-priority priority-${task.priority}`}>{task.priority}</span>
                         </div>
-                        {task.assignee?.name && <span className="schedule-task-assignee" title={task.assignee.name}>{initials(task.assignee.name)}</span>}
+                        {task.assignee?.name && <ProfileAvatar className="schedule-task-assignee" user={task.assignee} />}
                       </article>
                     )
                   })}
@@ -329,15 +337,15 @@ function TaskCard({ task, onEdit, onDragStart, onDragEnd, isDragging, readOnly, 
           <Icon name="calendar" size={14} />
           {formatDueDate(task.due_date)}
         </span>
-        <span className={`task-assignee${assignee ? '' : ' task-assignee-empty'}`} title={assignee?.name || 'Unassigned'}>
-          {assignee ? initials(assignee.name) : '—'}
-        </span>
+        {assignee
+          ? <ProfileAvatar className="task-assignee" user={assignee} />
+          : <span className="task-assignee task-assignee-empty">—</span>}
       </div>
     </article>
   )
 }
 
-function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, canMarkDone, saving, onClose, onDelete, onSave, onAttachmentsChange }) {
+function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDeleteTask, canMarkDone, requiresReviewJustification, saving, onClose, onDelete, onSave, onAttachmentsChange, onPendingFilesChange }) {
   const isEditing = Boolean(task.id)
 
   return (
@@ -366,6 +374,12 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
             <span>Description <small>Optional</small></span>
             <textarea maxLength={2000} name="description" onChange={task.onChange} rows={4} value={task.description || ''} />
           </label>
+          {task.initial_review_justification && (
+            <aside aria-label="Review feedback" className="task-review-justification">
+              <strong>Review feedback</strong>
+              <p>{task.initial_review_justification}</p>
+            </aside>
+          )}
           <div className="task-form-grid">
             <label>
               <span>Status</span>
@@ -382,6 +396,19 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
               </select>
             </label>
           </div>
+          {requiresReviewJustification && (
+            <label>
+              <span>Why are you returning this task to To do?</span>
+              <textarea
+                maxLength={120}
+                name="review_justification"
+                onChange={task.onChange}
+                required
+                rows={3}
+                value={task.review_justification || ''}
+              />
+            </label>
+          )}
           <div className="task-form-grid">
             <label>
               <span>Label <small>Optional</small></span>
@@ -406,7 +433,13 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
           {autoAssignToUser && !isEditing && (
             <p className="group-modal-note">New tasks you create are assigned to you. A workflow admin can reassign them later.</p>
           )}
-          <TaskAttachments canManage task={task} onAttachmentsChange={onAttachmentsChange} />
+          <TaskAttachments
+            canManage
+            disabled={saving}
+            onAttachmentsChange={onAttachmentsChange}
+            onPendingFilesChange={onPendingFilesChange}
+            task={task}
+          />
           <footer className="task-modal-actions">
             {isEditing && canDeleteTask && (
               <button className="dashboard-delete-button" disabled={saving} onClick={onDelete} type="button">
@@ -415,7 +448,7 @@ function TaskModal({ task, members, allowAssignment, autoAssignToUser, canDelete
             )}
             <div className="task-modal-actions-end">
               <button className="dashboard-secondary-button" disabled={saving} onClick={onClose} type="button">Cancel</button>
-              <button className="dashboard-primary-button" disabled={saving} type="submit">
+              <button className="dashboard-primary-button" disabled={saving || (requiresReviewJustification && !task.review_justification?.trim())} type="submit">
                 {saving ? 'Saving…' : isEditing ? 'Save changes' : 'Create task'}
               </button>
             </div>
@@ -541,9 +574,31 @@ function NotificationCenter({ notifications, unreadCount, isOpen, onToggle, onSe
   )
 }
 
-function GroupManageModal({ group, isAdmin, inviteEmail, selectedAdminId, saving, onInviteEmailChange, onInvite, onAdminChange, onTransfer, onClose }) {
-  const otherMembers = group.members.filter((member) => member.id !== group.admin_id)
+function NotificationDetailModal({ notification, onClose }) {
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section aria-labelledby="notification-detail-title" aria-modal="true" className="task-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">Review feedback</p>
+            <h2 id="notification-detail-title">Task returned to To do</h2>
+          </div>
+          <button aria-label="Close dialog" className="dashboard-icon-button" onClick={onClose} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="task-review-justification">
+          <strong>Task and justification</strong>
+          <p>{notification.message}</p>
+        </div>
+      </section>
+    </div>
+  )
+}
 
+function GroupManageModal({ group, isAdmin, inviteEmail, saving, onInviteEmailChange, onInvite, onClose }) {
   return (
     <div className="task-modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget && !saving) onClose()
@@ -576,7 +631,7 @@ function GroupManageModal({ group, isAdmin, inviteEmail, selectedAdminId, saving
           <h3>Members <span>{group.members.length}</span></h3>
           {group.members.map((member) => (
             <div className="group-member-row" key={member.id}>
-              <span className="profile-avatar">{initials(member.name)}</span>
+              <ProfileAvatar user={member} />
               <span className="group-member-copy"><strong>{member.name}</strong><small>{member.email}</small></span>
               {member.id === group.admin_id && <span className="group-role-badge">Admin</span>}
             </div>
@@ -592,26 +647,12 @@ function GroupManageModal({ group, isAdmin, inviteEmail, selectedAdminId, saving
             </div>
           )}
         </div>
-        {isAdmin && otherMembers.length > 0 && (
-          <form className="group-transfer-form" onSubmit={onTransfer}>
-            <label>
-              <span>Transfer group admin</span>
-              <select onChange={onAdminChange} value={selectedAdminId}>
-                <option value="">Select an accepted member</option>
-                {otherMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-              </select>
-            </label>
-            <button className="dashboard-secondary-button" disabled={saving || !selectedAdminId} type="submit">
-              Transfer admin role
-            </button>
-          </form>
-        )}
       </section>
     </div>
   )
 }
 
-function CollaboratorsModal({ group, onClose }) {
+function CollaboratorsModal({ group, isAdmin, userId, saving, onTransferAdmin, onRemoveMember, onClose }) {
   return (
     <div className="task-modal-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose()
@@ -629,12 +670,85 @@ function CollaboratorsModal({ group, onClose }) {
         <div aria-label="Collaborator names" className="group-members-list">
           {group.members.map((member) => (
             <div className="group-member-row" key={member.id}>
-              <span className="profile-avatar">{initials(member.name)}</span>
+              <ProfileAvatar user={member} />
               <span className="group-member-copy"><strong>{member.name}</strong></span>
               {member.id === group.admin_id && <span className="group-role-badge">Admin</span>}
+              {isAdmin && member.id !== userId && (
+                <div className="group-member-actions">
+                  <button
+                    className="group-member-promote-button"
+                    disabled={saving}
+                    onClick={() => onTransferAdmin(member)}
+                    type="button"
+                  >
+                    Make admin
+                  </button>
+                  <button
+                    className="dashboard-delete-button"
+                    disabled={saving}
+                    onClick={() => onRemoveMember(member)}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
+      </section>
+    </div>
+  )
+}
+
+function LeaveSpaceModal({ group, isAdmin, successorId, saving, onSuccessorChange, onClose, onSubmit }) {
+  const otherMembers = group.members.filter((member) => member.id !== group.admin_id)
+  const adminIsAlone = isAdmin && otherMembers.length === 0
+
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !saving) onClose()
+    }}>
+      <section aria-labelledby="leave-space-title" aria-modal="true" className="task-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">{adminIsAlone ? 'Delete space' : 'Leave space'}</p>
+            <h2 id="leave-space-title">{adminIsAlone ? `Delete “${group.name}” and leave?` : `Leave “${group.name}”?`}</h2>
+          </div>
+          <button aria-label="Close dialog" className="dashboard-icon-button" disabled={saving} onClick={onClose} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        {adminIsAlone
+          ? <p className="space-delete-warning">You are the only collaborator. Leaving will permanently delete this space and its tasks.</p>
+          : isAdmin
+            ? (
+              <>
+                <p className="group-modal-note">Choose an accepted collaborator to become the new admin before you leave.</p>
+                <label className="leave-admin-select">
+                  <span>New admin</span>
+                  <select onChange={onSuccessorChange} value={successorId}>
+                    <option value="">Select a collaborator</option>
+                    {otherMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                  </select>
+                </label>
+              </>
+            )
+            : <p className="group-modal-note">You will lose access to this space and its tasks. An admin can invite you again later.</p>}
+        <form onSubmit={onSubmit}>
+          <footer className="task-modal-actions">
+            <div className="task-modal-actions-end">
+              <button className="dashboard-secondary-button" disabled={saving} onClick={onClose} type="button">Cancel</button>
+              <button
+                className="dashboard-danger-button"
+                disabled={saving || (isAdmin && !adminIsAlone && !successorId)}
+                type="submit"
+              >
+                {saving ? 'Leaving…' : adminIsAlone ? 'Delete space and leave' : 'Leave space'}
+              </button>
+            </div>
+          </footer>
+        </form>
       </section>
     </div>
   )
@@ -671,6 +785,105 @@ function SpaceSettingsModal({ group, saving, onClose, onSave }) {
             <div className="task-modal-actions-end">
               <button className="dashboard-secondary-button" disabled={saving} onClick={onClose} type="button">Cancel</button>
               <button className="dashboard-primary-button" disabled={saving || !name.trim()} type="submit">{saving ? 'Saving…' : 'Save settings'}</button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function ProfileSettingsModal({ user, saving, onClose, onSave }) {
+  const [name, setName] = useState(user.name)
+  const [avatarPreview, setAvatarPreview] = useState(user.avatar_url)
+  const avatarPreviewUrl = useRef(null)
+
+  useEffect(() => () => {
+    if (avatarPreviewUrl.current) URL.revokeObjectURL(avatarPreviewUrl.current)
+  }, [])
+
+  const onAvatarChange = (event) => {
+    if (avatarPreviewUrl.current) URL.revokeObjectURL(avatarPreviewUrl.current)
+    const file = event.target.files?.[0]
+    avatarPreviewUrl.current = file ? URL.createObjectURL(file) : null
+    setAvatarPreview(avatarPreviewUrl.current || user.avatar_url)
+  }
+
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !saving) onClose()
+    }}>
+      <section aria-labelledby="profile-settings-title" aria-modal="true" className="task-modal profile-settings-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">Account</p>
+            <h2 id="profile-settings-title">Profile settings</h2>
+          </div>
+          <button aria-label="Close dialog" className="dashboard-icon-button" disabled={saving} onClick={onClose} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        <form className="task-modal-form" encType="multipart/form-data" onSubmit={onSave}>
+          <div className="profile-settings-avatar-row">
+            <ProfileAvatar
+              className="profile-avatar profile-settings-avatar"
+              user={{ ...user, avatar_url: avatarPreview, name }}
+            />
+            <span>Shown across your Taskio workspaces</span>
+          </div>
+          <label>
+            <span>Display name</span>
+            <input autoComplete="name" autoFocus maxLength={255} name="name" onChange={(event) => setName(event.target.value)} required value={name} />
+          </label>
+          <label>
+            <span>Profile photo</span>
+            <input accept="image/jpeg,image/png,image/webp" name="avatar" onChange={onAvatarChange} type="file" />
+            <small>JPG, PNG, or WebP; up to 2 MB.</small>
+          </label>
+          <footer className="task-modal-actions">
+            <div className="task-modal-actions-end">
+              <button className="dashboard-secondary-button" disabled={saving} onClick={onClose} type="button">Cancel</button>
+              <button className="dashboard-primary-button" disabled={saving || !name.trim()} type="submit">{saving ? 'Saving…' : 'Save profile'}</button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function ReviewReturnModal({ task, saving, onCancel, onSubmit }) {
+  const [justification, setJustification] = useState('')
+
+  const submit = (event) => {
+    event.preventDefault()
+    onSubmit(event, justification.trim())
+  }
+
+  return (
+    <div className="task-modal-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !saving) onCancel()
+    }}>
+      <section aria-labelledby="review-return-title" aria-modal="true" className="task-modal" role="dialog">
+        <header className="task-modal-header">
+          <div>
+            <p className="dashboard-eyebrow">Review feedback</p>
+            <h2 id="review-return-title">Return “{task.title}” to To do?</h2>
+          </div>
+          <button aria-label="Close dialog" className="dashboard-icon-button" disabled={saving} onClick={onCancel} type="button">
+            <Icon name="close" />
+          </button>
+        </header>
+        <p className="group-modal-note">The assignee will receive this justification in their notifications, and it will be saved on the task.</p>
+        <form className="task-modal-form" onSubmit={submit}>
+          <label>
+            <span>Justification</span>
+            <textarea autoFocus maxLength={120} onChange={(event) => setJustification(event.target.value)} required rows={4} value={justification} />
+          </label>
+          <footer className="task-modal-actions">
+            <div className="task-modal-actions-end">
+              <button className="dashboard-secondary-button" disabled={saving} onClick={onCancel} type="button">Cancel</button>
+              <button className="dashboard-primary-button" disabled={saving || !justification.trim()} type="submit">{saving ? 'Returning…' : 'Return to To do'}</button>
             </div>
           </footer>
         </form>
@@ -740,7 +953,9 @@ function TaskDetailsModal({ task, workspaceName, isArchived, canEditTask, onClos
             <div className="task-details-assignee">
               <dt>Assigned collaborator</dt>
               <dd>
-                <span className="task-details-avatar">{initials(assigneeName) || '—'}</span>
+                {task.assignee
+                  ? <ProfileAvatar className="task-details-avatar" user={task.assignee} />
+                  : <span className="task-details-avatar">—</span>}
                 <span><strong>{assigneeName}</strong><small>{assigneeDetail}</small></span>
               </dd>
             </div>
@@ -782,12 +997,13 @@ function formatAttachmentSize(size) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function TaskAttachments({ task, canManage, onAttachmentsChange }) {
+function TaskAttachments({ task, canManage, onAttachmentsChange, onPendingFilesChange, disabled = false }) {
   const fileInputRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [removingId, setRemovingId] = useState(null)
   const [error, setError] = useState('')
   const attachments = task.attachments || []
+  const pendingFiles = task.pending_files || []
   const imageMimeTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/bmp']
 
   const uploadFiles = async (event) => {
@@ -797,7 +1013,12 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
 
     setError('')
     if (!task.id) {
-      setError('Save this task before adding files.')
+      const tooLargeFile = files.find((file) => file.size > 20 * 1024 * 1024)
+      if (tooLargeFile) {
+        setError(`${tooLargeFile.name} is larger than the 20 MB file limit.`)
+        return
+      }
+      onPendingFilesChange([...pendingFiles, ...files])
       return
     }
 
@@ -822,6 +1043,10 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
     }
   }
 
+  const removePendingFile = (fileIndex) => {
+    onPendingFilesChange(pendingFiles.filter((_, index) => index !== fileIndex))
+  }
+
   const removeAttachment = async (attachmentId) => {
     setError('')
     setRemovingId(attachmentId)
@@ -839,12 +1064,21 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
   return (
     <section aria-label="Task documents" className="task-attachments">
       <div className="task-attachments-heading">
-        <div><h3>Documents</h3><p>{attachments.length ? `${attachments.length} ${attachments.length === 1 ? 'file' : 'files'} attached` : 'Files and supporting work for this task'}</p></div>
-        {canManage && task.id && (
+        <div>
+          <h3>Documents</h3>
+          <p>
+            {pendingFiles.length
+              ? `${pendingFiles.length} ready to upload${attachments.length ? ` · ${attachments.length} attached` : ''}`
+              : attachments.length
+                ? `${attachments.length} ${attachments.length === 1 ? 'file' : 'files'} attached`
+                : 'Files and supporting work for this task'}
+          </p>
+        </div>
+        {canManage && (
           <>
             <button
               className="task-attachment-add"
-              disabled={busy || Boolean(removingId)}
+              disabled={disabled || busy || Boolean(removingId)}
               onClick={() => fileInputRef.current?.click()}
               type="button"
             >
@@ -856,7 +1090,7 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.odp,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.drawio,.puml,.plantuml,.mmd,.xml"
               aria-label="Add task documents"
               className="task-attachment-input"
-              disabled={busy || Boolean(removingId)}
+              disabled={disabled || busy || Boolean(removingId)}
               multiple
               onChange={uploadFiles}
               type="file"
@@ -864,8 +1098,32 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
           </>
         )}
       </div>
-      {!task.id && <p className="task-attachments-empty">Save the task before attaching documents.</p>}
-      {task.id && attachments.length === 0 && <p className="task-attachments-empty">No documents have been added yet.</p>}
+      {canManage && !task.id && <p className="task-attachments-empty">Selected files will upload when you create the task.</p>}
+      {task.id && attachments.length === 0 && pendingFiles.length === 0 && <p className="task-attachments-empty">No documents have been added yet.</p>}
+      {pendingFiles.length > 0 && (
+        <ul className="task-attachment-list">
+          {pendingFiles.map((file, index) => (
+            <li className="task-attachment-item" key={`${file.name}-${file.lastModified}-${index}`}>
+              <span aria-hidden="true" className="task-attachment-file-icon"><Icon name="file" size={17} /></span>
+              <span className="task-attachment-copy">
+                <strong title={file.name}>{file.name}</strong>
+                <small>{formatAttachmentSize(file.size)} · Ready to upload</small>
+              </span>
+              {canManage && (
+                <button
+                  aria-label={`Remove ${file.name}`}
+                  className="task-attachment-remove"
+                  disabled={disabled || busy || Boolean(removingId)}
+                  onClick={() => removePendingFile(index)}
+                  type="button"
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {attachments.length > 0 && (
         <ul className="task-attachment-list">
           {attachments.map((attachment) => {
@@ -897,7 +1155,7 @@ function TaskAttachments({ task, canManage, onAttachmentsChange }) {
           })}
         </ul>
       )}
-      {canManage && !task.id && <p className="task-attachments-hint">You can add PDFs, office documents, UML source files, and images up to 20 MB each.</p>}
+      {canManage && <p className="task-attachments-hint">PDFs, office documents, UML source files, and images up to 20 MB each.</p>}
       {error && <p className="task-attachments-error" role="alert">{error}</p>}
     </section>
   )
@@ -1134,7 +1392,7 @@ function WorkspaceSummaryView({
                     onClick={() => toggleAssigneeFilter(assignee.id, true)}
                     type="button"
                   >
-                    <span className="summary-workload-avatar">{initials(assignee.name)}</span>
+                    <ProfileAvatar className="summary-workload-avatar" user={assignee} />
                     <span className="summary-workload-name">{assignee.name}</span>
                     <span className="summary-workload-track"><i style={{ width: `${(assignee.count / maxAssigneeCount) * 100}%` }} /></span>
                     <strong>{assignee.count}</strong>
@@ -1236,7 +1494,10 @@ function WorkspaceSummaryView({
                   <span className={`task-priority priority-${task.priority}`}>{task.priority}</span>
                   <span className={`summary-directory-due${isOverdue ? ' is-overdue' : ''}`}><Icon name="calendar" size={13} />{formatDueDate(task.due_date)}</span>
                   <span className="summary-directory-assignee" title={assigneeName}>
-                    <i>{task.assignee?.name ? initials(task.assignee.name) : '—'}</i>{assigneeName}
+                    {task.assignee
+                      ? <ProfileAvatar className="summary-directory-assignee-avatar" user={task.assignee} />
+                      : <i>—</i>}
+                    {assigneeName}
                   </span>
                   <Icon name="chevronDown" size={15} />
                 </button>
@@ -1287,6 +1548,7 @@ function WorkspaceActionsMenu({
   onOpenSettings,
   onToggleArchive,
   onDelete,
+  onLeave,
 }) {
   return (
     <div className="space-menu-container" ref={menuRef}>
@@ -1382,6 +1644,15 @@ function WorkspaceActionsMenu({
               Delete workspace
             </button>
           )}
+          {isGroup && (
+            <button className="space-menu-item space-menu-item-danger" onClick={() => {
+              onLeave()
+              onClose()
+            }} role="menuitem" type="button">
+              <span className="space-menu-symbol" aria-hidden="true">↗</span>
+              Leave space
+            </button>
+          )}
           <div className="space-menu-footer">
             <span className="space-type-icon">{isGroup ? 'S' : 'P'}</span>
             <span>
@@ -1406,6 +1677,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   const [notifications, setNotifications] = useState([])
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false)
+  const [selectedNotification, setSelectedNotification] = useState(null)
   const [selectedGroupId, setSelectedGroupId] = useState(null)
   const [boardLoading, setBoardLoading] = useState(true)
   const [loading, setLoading] = useState(true)
@@ -1415,6 +1687,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   const [draft, setDraft] = useState(null)
   const [saving, setSaving] = useState(false)
   const [draggingTaskId, setDraggingTaskId] = useState(null)
+  const [pendingReviewReturn, setPendingReviewReturn] = useState(null)
   const [toast, setToast] = useState(null)
   const [showAddCollaborator, setShowAddCollaborator] = useState(false)
   const [showCollaborators, setShowCollaborators] = useState(false)
@@ -1423,13 +1696,16 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
   const [showSpaceSettings, setShowSpaceSettings] = useState(false)
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false)
+  const [showProfileSettings, setShowProfileSettings] = useState(false)
   const [spaceMenuOpen, setSpaceMenuOpen] = useState(false)
   const [backgroundMenuOpen, setBackgroundMenuOpen] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [inviteEmail, setInviteEmail] = useState('')
-  const [selectedAdminId, setSelectedAdminId] = useState('')
+  const [leaveSuccessorId, setLeaveSuccessorId] = useState('')
   const [groupSaving, setGroupSaving] = useState(false)
   const [spaceSaving, setSpaceSaving] = useState(false)
+  const [profileSaving, setProfileSaving] = useState(false)
   const [workspaceCreating, setWorkspaceCreating] = useState(false)
   const [workspaceCreateError, setWorkspaceCreateError] = useState('')
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
@@ -1552,17 +1828,23 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     let active = true
     const refreshNotifications = async () => {
       try {
-        const [{ notifications: latestNotifications, unread_count: unreadCount }, { invitations: latestInvitations }] = await Promise.all([
+        const [notificationData, invitationData, groupData, taskData] = await Promise.all([
           apiRequest('/api/notifications'),
           apiRequest('/api/invitations'),
+          apiRequest('/api/groups'),
+          selectedGroupId || personalWorkspace
+            ? apiRequest(`/api/tasks${taskContextQuery}`)
+            : Promise.resolve({ tasks: [] }),
         ])
         if (active) {
-          setNotifications(latestNotifications)
-          setUnreadNotificationCount(unreadCount)
-          setInvitations(latestInvitations)
+          setNotifications(notificationData.notifications)
+          setUnreadNotificationCount(notificationData.unread_count)
+          setInvitations(invitationData.invitations)
+          setGroups(groupData.groups)
+          if (selectedGroupId || personalWorkspace) setTasks(taskData.tasks)
         }
       } catch {
-        // Keep the last known notification list if a background refresh fails.
+        // Keep the last known dashboard data if a background refresh fails.
       }
     }
 
@@ -1572,7 +1854,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       active = false
       window.clearInterval(intervalId)
     }
-  }, [loading, user])
+  }, [loading, personalWorkspace, selectedGroupId, taskContextQuery, user])
 
   const notify = useCallback((message, type = 'error') => {
     setToast(message ? { message, type } : null)
@@ -1652,6 +1934,11 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     markNotificationsAsSeen()
     if (notification.type === 'invitation') {
       window.setTimeout(() => document.getElementById('group-invitations')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+      return
+    }
+    if (notification.type === 'task_returned_to_todo') {
+      setSelectedNotification(notification)
+      if (notification.group_id) switchWorkspace(notification.group_id)
       return
     }
     if (notification.group_id) switchWorkspace(notification.group_id)
@@ -1815,6 +2102,41 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     }
   }
 
+  const leaveSpace = async (event) => {
+    event.preventDefault()
+    if (!selectedGroup) return
+
+    setSpaceSaving(true)
+    try {
+      await ensureCsrfCookie()
+      await apiRequest(`/api/groups/${selectedGroup.id}/leave`, {
+        method: 'DELETE',
+        ...(isGroupAdmin ? { body: JSON.stringify({ user_id: leaveSuccessorId ? Number(leaveSuccessorId) : null }) } : {}),
+      })
+      const remainingGroups = groups.filter((group) => group.id !== selectedGroup.id)
+      const nextGroup = remainingGroups.find((group) => !group.is_archived) || remainingGroups[0] || null
+      setGroups(remainingGroups)
+      setSelectedGroupId(nextGroup?.id || null)
+      setTasks([])
+      setBoardLoading(Boolean(nextGroup || personalWorkspace))
+      setShowLeaveConfirm(false)
+      setLeaveSuccessorId('')
+      setLoadError('')
+      closeSpaceMenu()
+      onNavigate(dashboardUrl('board', nextGroup?.id || null), true)
+      notify(
+        isGroupAdmin && selectedGroup.members.length === 1
+          ? 'The space was deleted because you were its only collaborator.'
+          : `You left ${selectedGroup.name}.`,
+        'success',
+      )
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setSpaceSaving(false)
+    }
+  }
+
   const createWorkflow = async (event) => {
     event.preventDefault()
     const name = newWorkspaceName.trim()
@@ -1912,11 +2234,8 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     }
   }
 
-  const transferGroupAdmin = async (event) => {
-    event.preventDefault()
-    if (!selectedGroup || !selectedAdminId) return
-    const newAdmin = selectedGroup.members.find((member) => member.id === Number(selectedAdminId))
-    if (!newAdmin || !window.confirm(`Transfer admin to ${newAdmin.name}? You will become a regular member.`)) return
+  const transferGroupAdmin = async (member) => {
+    if (!selectedGroup || !isGroupAdmin || !window.confirm(`Make ${member.name} the admin of ${selectedGroup.name}? You will become a regular member.`)) return
 
     setGroupSaving(true)
 
@@ -1924,12 +2243,27 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       await ensureCsrfCookie()
       const { group } = await apiRequest(`/api/groups/${selectedGroup.id}/admin`, {
         method: 'PUT',
-        body: JSON.stringify({ user_id: Number(selectedAdminId) }),
+        body: JSON.stringify({ user_id: member.id }),
       })
       setGroups((current) => current.map((item) => (item.id === group.id ? group : item)))
-      setSelectedAdminId('')
-      setShowGroupSettings(false)
-      notify(`${newAdmin.name} is now the group admin.`, 'success')
+      setShowCollaborators(false)
+      notify(`${member.name} is now the group admin.`, 'success')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setGroupSaving(false)
+    }
+  }
+
+  const removeCollaborator = async (member) => {
+    if (!selectedGroup || !isGroupAdmin || !window.confirm(`Remove ${member.name} from ${selectedGroup.name}? They will lose access to this space.`)) return
+
+    setGroupSaving(true)
+    try {
+      await ensureCsrfCookie()
+      const { group } = await apiRequest(`/api/groups/${selectedGroup.id}/members/${member.id}`, { method: 'DELETE' })
+      setGroups((current) => current.map((item) => (item.id === group.id ? group : item)))
+      notify(`${member.name} was removed from the space.`, 'success')
     } catch (error) {
       notify(error.message)
     } finally {
@@ -1996,9 +2330,10 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     count: openTasks.filter((task) => task.priority === priority.id).length,
   }))
   const assigneeSummary = [...tasks.reduce((summary, task) => {
-    const name = task.assignee?.name || (selectedGroup ? 'Unassigned' : user?.name || 'You')
+    const assignedUser = task.assignee || (!selectedGroup ? user : null)
+    const name = assignedUser?.name || (selectedGroup ? 'Unassigned' : 'You')
     const key = task.assignee?.id ? `user-${task.assignee.id}` : name
-    const current = summary.get(key) || { id: key, name, count: 0, taskIds: [] }
+    const current = summary.get(key) || { id: key, name, avatar_url: assignedUser?.avatar_url, count: 0, taskIds: [] }
     current.count += 1
     current.taskIds.push(task.id)
     summary.set(key, current)
@@ -2016,7 +2351,14 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     if (task && (isArchived || !canEditTask(task))) return
 
     setDraft(task
-      ? { ...task, due_date: task.due_date || '', assignee_id: task.assignee_id || '' }
+      ? {
+          ...task,
+          due_date: task.due_date || '',
+          assignee_id: task.assignee_id || '',
+          initial_status: task.status,
+          initial_review_justification: task.review_justification,
+          review_justification: '',
+        }
       : { ...emptyDraft, status, due_date: dueDate })
   }
 
@@ -2030,11 +2372,18 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     setDraft((current) => current?.id === taskId ? { ...current, attachments } : current)
   }
 
+  const updatePendingTaskFiles = (files) => {
+    setDraft((current) => ({ ...current, pending_files: files }))
+  }
+
   const saveTask = async (event) => {
     event.preventDefault()
     if (!draft) return
 
     setSaving(true)
+    let savedTask = null
+    let pendingFiles = [...(draft.pending_files || [])]
+    const hasPendingFiles = pendingFiles.length > 0
 
     try {
       await ensureCsrfCookie()
@@ -2047,6 +2396,9 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
         due_date: draft.due_date || null,
         ...(selectedGroupId ? { group_id: selectedGroupId } : {}),
         ...(isGroupAdmin ? { assignee_id: draft.assignee_id ? Number(draft.assignee_id) : null } : {}),
+        ...(selectedGroupId && isGroupAdmin && draft.initial_status === 'review' && draft.status === 'todo'
+          ? { review_justification: draft.review_justification.trim() }
+          : {}),
       }
       const response = await apiRequest(
         draft.id ? `/api/tasks/${draft.id}${taskContextQuery}` : '/api/tasks',
@@ -2055,18 +2407,52 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           body: JSON.stringify(payload),
         },
       )
+      savedTask = response.task
+      setDraft((current) => current ? { ...current, ...savedTask, pending_files: pendingFiles } : current)
+
+      for (const file of [...pendingFiles]) {
+        if (file.size > 20 * 1024 * 1024) {
+          throw new Error(`${file.name} is larger than the 20 MB file limit.`)
+        }
+        const body = new FormData()
+        body.append('file', file)
+        const { attachment } = await apiRequest(taskAttachmentsPath(savedTask), { method: 'POST', body })
+        savedTask = {
+          ...savedTask,
+          attachments: [...(savedTask.attachments || []), attachment],
+        }
+        pendingFiles = pendingFiles.slice(1)
+        setDraft((current) => current ? { ...current, ...savedTask, pending_files: pendingFiles } : current)
+      }
 
       setTasks((current) => {
         const updated = draft.id
-          ? current.map((task) => (task.id === response.task.id ? response.task : task))
-          : [...current, response.task]
+          ? current.map((task) => (task.id === savedTask.id ? savedTask : task))
+          : [...current, savedTask]
 
         return updated.sort((first, second) => first.position - second.position || first.id - second.id)
       })
       setDraft(null)
-      notify(draft.id ? 'Task updated.' : 'Task created.', 'success')
+      notify(
+        draft.id
+          ? hasPendingFiles ? 'Task updated and files attached.' : 'Task updated.'
+          : hasPendingFiles ? 'Task created and files attached.' : 'Task created.',
+        'success',
+      )
     } catch (error) {
-      notify(error.message)
+      if (savedTask) {
+        setTasks((current) => {
+          const updated = current.some((task) => task.id === savedTask.id)
+            ? current.map((task) => (task.id === savedTask.id ? savedTask : task))
+            : [...current, savedTask]
+          return updated.sort((first, second) => first.position - second.position || first.id - second.id)
+        })
+        setDraft((current) => current ? { ...current, ...savedTask, pending_files: pendingFiles } : current)
+        const action = draft.id ? 'Task saved' : 'Task created'
+        notify(`${action}, but a file could not be uploaded: ${error.message} Select Save to retry the remaining files.`)
+      } else {
+        notify(error.message)
+      }
     } finally {
       setSaving(false)
     }
@@ -2098,6 +2484,12 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       .filter((item) => item.status === status)
       .reduce((highest, item) => Math.max(highest, item.position), -1) + 1
 
+    if (selectedGroupId && isGroupAdmin && task.status === 'review' && status === 'todo') {
+      setPendingReviewReturn({ task, position })
+      setDraggingTaskId(null)
+      return
+    }
+
     try {
       const { task: updatedTask } = await apiRequest(`/api/tasks/${taskId}${taskContextQuery}`, {
         method: 'PATCH',
@@ -2112,6 +2504,34 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
     }
   }
 
+  const submitReviewReturn = async (event, justification) => {
+    event.preventDefault()
+    if (!pendingReviewReturn || !justification) return
+
+    setSaving(true)
+    try {
+      await ensureCsrfCookie()
+      const { task: updatedTask } = await apiRequest(
+        `/api/tasks/${pendingReviewReturn.task.id}${taskContextQuery}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'todo',
+            position: pendingReviewReturn.position,
+            review_justification: justification,
+          }),
+        },
+      )
+      setTasks((current) => current.map((task) => (task.id === updatedTask.id ? updatedTask : task)))
+      setPendingReviewReturn(null)
+      notify('Task returned to To do. The assignee has been notified.', 'success')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const logout = async () => {
     try {
       await ensureCsrfCookie()
@@ -2119,6 +2539,49 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       window.location.replace('/login?signed_out=1')
     } catch (error) {
       notify(error.message)
+    }
+  }
+
+  const updateProfile = async (event) => {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    formData.set('name', String(formData.get('name') || '').trim())
+    setProfileSaving(true)
+
+    try {
+      await ensureCsrfCookie()
+      const { user: updatedUser } = await apiRequest('/api/profile', {
+        method: 'POST',
+        body: formData,
+      })
+      setUser(updatedUser)
+      setGroups((current) => current.map((group) => ({
+        ...group,
+        admin_name: group.admin_id === updatedUser.id ? updatedUser.name : group.admin_name,
+        members: group.members.map((member) => (
+          member.id === updatedUser.id
+            ? { ...member, name: updatedUser.name, avatar_url: updatedUser.avatar_url }
+            : member
+        )),
+      })))
+      setTasks((current) => current.map((task) => (
+        task.assignee?.id === updatedUser.id
+          ? {
+              ...task,
+              assignee: {
+                ...task.assignee,
+                name: updatedUser.name,
+                avatar_url: updatedUser.avatar_url,
+              },
+            }
+          : task
+      )))
+      setShowProfileSettings(false)
+      notify('Profile updated.', 'success')
+    } catch (error) {
+      notify(error.message)
+    } finally {
+      setProfileSaving(false)
     }
   }
 
@@ -2134,7 +2597,6 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       menuRef={spaceMenuRef}
       onAddPeople={() => {
         if (selectedGroup) {
-          setSelectedAdminId('')
           setShowGroupSettings(true)
         } else {
           setShowAddCollaborator(true)
@@ -2145,6 +2607,10 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
       onDelete={() => {
         setDeleteConfirmation('')
         setShowDeleteConfirm(true)
+      }}
+      onLeave={() => {
+        setLeaveSuccessorId('')
+        setShowLeaveConfirm(true)
       }}
       onOpenSettings={() => setShowSpaceSettings(true)}
       onToggleArchive={() => {
@@ -2185,9 +2651,8 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           </div>
         )}
         <header className="workspace-empty-topbar">
-          <a aria-label="Taskio home" className="dashboard-brand" href="/"><img alt="Taskio" src={taskioLogo} /></a>
+          <a aria-label="Taskio dashboard" className="dashboard-brand" href="/dashboard"><img alt="Taskio" src={taskioLogo} /></a>
           <div className="workspace-empty-profile">
-            <span className="profile-avatar">{initials(user.name)}</span>
             <span>{user.name}</span>
             <button aria-label="Sign out" className="dashboard-icon-button" onClick={logout} type="button"><Icon name="signOut" size={17} /></button>
           </div>
@@ -2214,6 +2679,22 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
             </button>
           </form>
         </section>
+        <button
+          aria-label="Edit profile"
+          className="dashboard-profile-trigger workspace-empty-profile-trigger"
+          onClick={() => setShowProfileSettings(true)}
+          type="button"
+        >
+          <ProfileAvatar user={user} />
+        </button>
+        {showProfileSettings && (
+          <ProfileSettingsModal
+            onClose={() => setShowProfileSettings(false)}
+            onSave={updateProfile}
+            saving={profileSaving}
+            user={user}
+          />
+        )}
       </main>
     )
   }
@@ -2227,7 +2708,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
         </div>
       )}
       <aside className="dashboard-sidebar">
-        <a aria-label="Taskio home" className="dashboard-brand" href="/">
+        <a aria-label="Taskio dashboard" className="dashboard-brand" href="/dashboard">
           <img alt="Taskio" src={taskioLogo} />
         </a>
         <div className="workspace-switcher">
@@ -2382,7 +2863,9 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           wrapperRef={notificationsRef}
         />
         <div className="dashboard-profile">
-          <span className="profile-avatar">{initials(user.name)}</span>
+          <button aria-label="Edit profile" className="dashboard-profile-trigger" onClick={() => setShowProfileSettings(true)} type="button">
+            <ProfileAvatar user={user} />
+          </button>
           <span className="profile-copy">
             <strong>{user.name}</strong>
             <small>{user.email}</small>
@@ -2398,7 +2881,6 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           <div className="dashboard-breadcrumbs">
             <span>Workspace</span><b>/</b><strong>{workspaceName}</strong><b>/</b><strong>{view === 'summary' ? 'Summary' : view === 'schedule' ? 'Schedule' : 'Board'}</strong>
           </div>
-          <span className="dashboard-online-indicator"><i /> {isArchived ? 'Archived · read-only' : selectedGroup ? 'Group workspace' : 'Personal workspace'}</span>
         </header>
 
         <div className="dashboard-content">
@@ -2448,7 +2930,7 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
               >
                 <div className="group-collaborator-avatars">
                   {selectedGroup.members.slice(0, 5).map((member) => (
-                    <span className="group-collaborator-avatar" key={member.id} title={member.name}>{initials(member.name)}</span>
+                    <ProfileAvatar className="group-collaborator-avatar" key={member.id} title={member.name} user={member} />
                   ))}
                   {selectedGroup.members.length > 5 && <span className="group-collaborator-overflow">+{selectedGroup.members.length - 5}</span>}
                 </div>
@@ -2621,14 +3103,36 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           allowAssignment={Boolean(selectedGroupId && isGroupAdmin)}
           autoAssignToUser={Boolean(selectedGroupId && !isGroupAdmin)}
           canMarkDone={canMarkDone}
+          requiresReviewJustification={Boolean(
+            selectedGroupId
+            && isGroupAdmin
+            && draft.id
+            && draft.initial_status === 'review'
+            && draft.status === 'todo',
+          )}
           canDeleteTask={Boolean(!selectedGroupId || isGroupAdmin || Number(draft.assignee_id) === Number(user.id))}
           members={selectedGroup?.members || []}
           onClose={() => setDraft(null)}
           onDelete={deleteTask}
           onAttachmentsChange={updateTaskAttachments}
+          onPendingFilesChange={updatePendingTaskFiles}
           onSave={saveTask}
           saving={saving}
           task={{ ...draft, onChange: updateDraft }}
+        />
+      )}
+      {pendingReviewReturn && (
+        <ReviewReturnModal
+          onCancel={() => setPendingReviewReturn(null)}
+          onSubmit={submitReviewReturn}
+          saving={saving}
+          task={pendingReviewReturn.task}
+        />
+      )}
+      {selectedNotification && (
+        <NotificationDetailModal
+          notification={selectedNotification}
+          onClose={() => setSelectedNotification(null)}
         />
       )}
       {showAddCollaborator && (
@@ -2657,17 +3161,33 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
           group={selectedGroup}
           isAdmin={isGroupAdmin}
           inviteEmail={inviteEmail}
-          onAdminChange={(event) => setSelectedAdminId(event.target.value)}
           onClose={() => setShowGroupSettings(false)}
           onInvite={inviteMember}
           onInviteEmailChange={(event) => setInviteEmail(event.target.value)}
-          onTransfer={transferGroupAdmin}
           saving={groupSaving}
-          selectedAdminId={selectedAdminId}
         />
       )}
       {showCollaborators && selectedGroup && (
-        <CollaboratorsModal group={selectedGroup} onClose={() => setShowCollaborators(false)} />
+        <CollaboratorsModal
+          group={selectedGroup}
+          isAdmin={isGroupAdmin}
+          onClose={() => setShowCollaborators(false)}
+          onRemoveMember={removeCollaborator}
+          onTransferAdmin={transferGroupAdmin}
+          saving={groupSaving}
+          userId={user?.id}
+        />
+      )}
+      {showLeaveConfirm && selectedGroup && (
+        <LeaveSpaceModal
+          group={selectedGroup}
+          isAdmin={isGroupAdmin}
+          onClose={() => setShowLeaveConfirm(false)}
+          onSubmit={leaveSpace}
+          onSuccessorChange={(event) => setLeaveSuccessorId(event.target.value)}
+          saving={spaceSaving}
+          successorId={leaveSuccessorId}
+        />
       )}
       {showSpaceSettings && isSpaceAdmin && (
         <SpaceSettingsModal
@@ -2728,6 +3248,14 @@ function DashboardPage({ initialView = 'board', routeWorkspace = '', onNavigate 
             </form>
           </section>
         </div>
+      )}
+      {showProfileSettings && (
+        <ProfileSettingsModal
+          onClose={() => setShowProfileSettings(false)}
+          onSave={updateProfile}
+          saving={profileSaving}
+          user={user}
+        />
       )}
     </main>
   )

@@ -11,12 +11,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable([
     'name',
     'email',
     'password',
+    'avatar_path',
     'personal_workspace_name',
     'personal_workspace_background',
     'personal_workspace_is_starred',
@@ -26,6 +28,7 @@ use Laravel\Sanctum\HasApiTokens;
 #[Hidden([
     'password',
     'remember_token',
+    'avatar_path',
     'personal_workspace_name',
     'personal_workspace_background',
     'personal_workspace_is_starred',
@@ -36,6 +39,8 @@ class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    protected $appends = ['avatar_url'];
 
     /**
      * Get the attributes that should be cast.
@@ -51,6 +56,13 @@ class User extends Authenticatable
             'personal_workspace_archived_at' => 'datetime',
             'personal_workspace_deleted_at' => 'datetime',
         ];
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar_path
+            ? Storage::disk('public')->url($this->avatar_path)
+            : null;
     }
 
     public function socialAccounts(): HasMany

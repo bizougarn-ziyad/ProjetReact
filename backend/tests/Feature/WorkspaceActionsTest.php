@@ -72,6 +72,96 @@ class WorkspaceActionsTest extends TestCase
         $this->assertDatabaseMissing('group_memberships', ['work_group_id' => $group['id']]);
     }
 
+    public function test_admin_can_remove_a_collaborator_but_not_themselves(): void
+    {
+        [$admin, $member, $group] = $this->createSharedSpace();
+        $task = $this->actingAs($admin)->postJson('/api/tasks', [
+            'group_id' => $group['id'],
+            'title' => 'Assigned task',
+            'assignee_id' => $member->id,
+        ])->assertCreated()->json('task');
+
+        $this->actingAs($member)
+            ->deleteJson('/api/groups/'.$group['id'].'/members/'.$admin->id)
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->deleteJson('/api/groups/'.$group['id'].'/members/'.$admin->id)
+            ->assertStatus(422);
+
+        $this->deleteJson('/api/groups/'.$group['id'].'/members/'.$member->id)
+            ->assertOk()
+            ->assertJsonPath('group.members', fn ($members) => count($members) === 1);
+
+        $this->assertDatabaseMissing('group_memberships', [
+            'work_group_id' => $group['id'],
+            'user_id' => $member->id,
+        ]);
+        $this->assertDatabaseHas('tasks', ['id' => $task['id'], 'assignee_id' => null]);
+        $this->actingAs($member)->getJson('/api/groups')->assertJsonPath('groups', []);
+    }
+
+    public function test_admin_must_transfer_admin_before_leaving_with_collaborators(): void
+    {
+        [$admin, $member, $group] = $this->createSharedSpace();
+
+        $this->actingAs($admin)
+            ->deleteJson('/api/groups/'.$group['id'].'/leave')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['user_id']);
+
+        $this->deleteJson('/api/groups/'.$group['id'].'/leave', ['user_id' => $member->id])
+            ->assertOk()
+            ->assertJsonPath('deleted', false);
+
+        $this->assertDatabaseHas('work_groups', [
+            'id' => $group['id'],
+            'admin_id' => $member->id,
+            'owner_id' => $member->id,
+        ]);
+        $this->assertDatabaseMissing('group_memberships', [
+            'work_group_id' => $group['id'],
+            'user_id' => $admin->id,
+        ]);
+        $this->actingAs($member)->getJson('/api/groups')->assertJsonPath('groups.0.is_admin', true);
+    }
+
+    public function test_collaborator_can_leave_without_deleting_the_space(): void
+    {
+        [$admin, $member, $group] = $this->createSharedSpace();
+
+        $this->actingAs($member)
+            ->deleteJson('/api/groups/'.$group['id'].'/leave')
+            ->assertOk()
+            ->assertJsonPath('deleted', false);
+
+        $this->assertDatabaseHas('work_groups', ['id' => $group['id']]);
+        $this->assertDatabaseMissing('group_memberships', [
+            'work_group_id' => $group['id'],
+            'user_id' => $member->id,
+        ]);
+        $this->actingAs($admin)->getJson('/api/groups')->assertJsonCount(1, 'groups');
+    }
+
+    public function test_only_admin_leaving_deletes_the_space_and_its_tasks(): void
+    {
+        $admin = $this->createUser('solo-admin@example.com');
+        $group = $this->actingAs($admin)->postJson('/api/groups', ['name' => 'Solo space'])
+            ->assertCreated()->json('group');
+        $task = $this->postJson('/api/tasks', [
+            'group_id' => $group['id'],
+            'title' => 'Task to remove',
+        ])->assertCreated()->json('task');
+
+        $this->deleteJson('/api/groups/'.$group['id'].'/leave')
+            ->assertOk()
+            ->assertJsonPath('deleted', true);
+
+        $this->assertDatabaseMissing('work_groups', ['id' => $group['id']]);
+        $this->assertDatabaseMissing('tasks', ['id' => $task['id']]);
+        $this->assertDatabaseMissing('group_memberships', ['work_group_id' => $group['id']]);
+    }
+
     private function createSharedSpace(): array
     {
         $admin = $this->createUser('admin@example.com');

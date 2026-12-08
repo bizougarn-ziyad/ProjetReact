@@ -17,6 +17,7 @@ class Task extends Model
         'title',
         'description',
         'status',
+        'review_justification',
         'priority',
         'label',
         'due_date',

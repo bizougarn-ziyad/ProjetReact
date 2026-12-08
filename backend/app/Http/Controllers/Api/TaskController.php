@@ -31,7 +31,7 @@ class TaskController extends Controller
 
         return response()->json([
             'tasks' => $this->tasksForContext($request, $group)
-                ->with(['assignee:id,name,email', 'attachments.uploader:id,name,email'])
+                ->with(['assignee:id,name,email,avatar_path', 'attachments.uploader:id,name,email'])
                 ->orderBy('position')
                 ->orderBy('id')
                 ->get(),
@@ -70,7 +70,7 @@ class TaskController extends Controller
         $validated['position'] = ($this->tasksForContext($request, $group)->where('status', $status)->max('position') ?? -1) + 1;
 
         $task = $request->user()->tasks()->create($validated)->load([
-            'assignee:id,name,email',
+            'assignee:id,name,email,avatar_path',
             'attachments.uploader:id,name,email',
         ]);
 
@@ -90,7 +90,7 @@ class TaskController extends Controller
     {
         $group = $this->groupFromRequest($request);
         $task = $this->tasksForContext($request, $group)
-            ->with('assignee:id,name,email')
+            ->with('assignee:id,name,email,avatar_path')
             ->findOrFail($task);
         $this->authorizeActiveGroup($request, $group);
 
@@ -106,6 +106,7 @@ class TaskController extends Controller
             'title' => ['sometimes', 'required', 'string', 'max:120'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'status' => ['sometimes', 'required', Rule::in(self::STATUSES)],
+            'review_justification' => ['sometimes', 'required', 'string', 'max:120'],
             'priority' => ['sometimes', 'required', Rule::in(self::PRIORITIES)],
             'label' => ['sometimes', 'nullable', 'string', 'max:40'],
             'due_date' => ['sometimes', 'nullable', 'date'],
@@ -113,6 +114,20 @@ class TaskController extends Controller
             'assignee_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
         ]);
         $this->authorizeAssigneeChange($request, $group, $validated);
+        $requiresReviewJustification = $group
+            && $group->admin_id === $request->user()->id
+            && $task->status === 'review'
+            && ($validated['status'] ?? null) === 'todo';
+
+        if ($requiresReviewJustification && ! isset($validated['review_justification'])) {
+            throw ValidationException::withMessages([
+                'review_justification' => 'A justification is required when returning a task from Review to To do.',
+            ]);
+        }
+
+        if (! $requiresReviewJustification) {
+            unset($validated['review_justification']);
+        }
 
         if (
             $group
@@ -138,14 +153,32 @@ class TaskController extends Controller
         $task->update($validated);
 
         if ($group && $task->wasChanged()) {
-            $message = $task->wasChanged('status')
-                ? "{$request->user()->name} moved “{$task->title}” from ".ucwords(str_replace('_', ' ', $previousStatus)).' to '.ucwords(str_replace('_', ' ', $task->status)).'.'
-                : "{$request->user()->name} updated task “{$previousTitle}”.";
-            WorkflowNotification::sendToGroup($group, $request->user(), 'task_updated', $message);
+            if ($task->wasChanged('status') && $previousStatus === 'review' && $task->status === 'todo') {
+                $task->load('assignee:id,name,email,avatar_path');
+                $taskName = mb_substr($task->title, 0, 90);
+                $message = "Task “{$taskName}” returned to To do: {$task->review_justification}";
+
+                if ($task->assignee && (int) $task->assignee_id !== (int) $request->user()->id) {
+                    WorkflowNotification::sendToUser(
+                        $task->assignee,
+                        $group,
+                        $request->user(),
+                        'task_returned_to_todo',
+                        $message,
+                    );
+                } else {
+                    WorkflowNotification::sendToGroup($group, $request->user(), 'task_returned_to_todo', $message);
+                }
+            } else {
+                $message = $task->wasChanged('status')
+                    ? "{$request->user()->name} moved “{$task->title}” from ".ucwords(str_replace('_', ' ', $previousStatus)).' to '.ucwords(str_replace('_', ' ', $task->status)).'.'
+                    : "{$request->user()->name} updated task “{$previousTitle}”.";
+                WorkflowNotification::sendToGroup($group, $request->user(), 'task_updated', $message);
+            }
         }
 
         return response()->json(['task' => $task->refresh()->load([
-            'assignee:id,name,email',
+            'assignee:id,name,email,avatar_path',
             'attachments.uploader:id,name,email',
         ])]);
     }

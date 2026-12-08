@@ -478,6 +478,10 @@
       background: var(--green);
     }
 
+    .dot.violet {
+      background: var(--violet);
+    }
+
     .mini-card {
       margin-bottom: 8px;
       border: 1px solid rgba(29, 41, 57, .09);
@@ -805,8 +809,8 @@
 
     .board-columns {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
     }
 
     .board-col {
@@ -1439,7 +1443,11 @@
       }
 
       .board-columns {
-        grid-template-columns: 1fr 1fr 1fr;
+        grid-template-columns: repeat(5, 105px);
+      }
+
+      .product-board {
+        overflow-x: auto;
       }
 
       .board-col {
@@ -1601,8 +1609,8 @@
                 l’application</strong><small>08</small></div>
             <div class="plan-item"><span class="plan-num">05</span><strong>Sécurité et tests</strong><small>09</small>
             </div>
-            <div class="plan-item"><span class="plan-num">06</span><strong>Évolutions et
-                conclusion</strong><small>10–11</small></div>
+            <div class="plan-item"><span class="plan-num">06</span><strong>Évolutions, simulation et
+                conclusion</strong><small>10–12</small></div>
           </div>
         </div>
       </section>
@@ -1710,9 +1718,15 @@
             <h2>Fonctionnalités réalisées dans Taskio</h2>
           </div>
           <div class="product-layout">
-            <div class="product-board" aria-label="Exemple illustratif de tableau Kanban">
+            <div class="product-board" aria-label="Exemple illustratif de tableau Kanban avec ses cinq statuts">
               <div class="product-board-head"><strong>Tableau du projet</strong><span>Vue Kanban</span></div>
               <div class="board-columns">
+                <div class="board-col">
+                  <h4><i class="dot"></i>Backlog</h4>
+                  <div class="board-ticket"><b>Recenser les besoins</b>
+                    <div class="ticket-meta"><span>MOYENNE</span><span>À PLANIFIER</span></div>
+                  </div>
+                </div>
                 <div class="board-col">
                   <h4><i class="dot"></i>À faire</h4>
                   <div class="board-ticket"><b>Définir le périmètre</b>
@@ -1726,6 +1740,12 @@
                   <h4><i class="dot orange"></i>En cours</h4>
                   <div class="board-ticket"><b>Développer l’interface</b>
                     <div class="ticket-meta"><span>URGENTE</span><span>AM</span></div>
+                  </div>
+                </div>
+                <div class="board-col">
+                  <h4><i class="dot violet"></i>En revue</h4>
+                  <div class="board-ticket"><b>Tester les parcours</b>
+                    <div class="ticket-meta"><span>HAUTE</span><span>À VALIDER</span></div>
                   </div>
                 </div>
                 <div class="board-col">
@@ -1854,34 +1874,33 @@
           <div class="security-layout">
             <div class="security-items">
               <div class="security-item"><span class="shield">✓</span>
-                <div><strong>Authentification</strong>
-                  <p>Session Laravel, cookies avec credentials et jeton CSRF pour les requêtes mutantes.</p>
+                <div><strong>Connexion sécurisée</strong>
+                  <p>Chaque utilisateur se connecte à son compte. Google et GitHub sont aussi disponibles.</p>
                 </div>
               </div>
               <div class="security-item"><span class="shield">✓</span>
-                <div><strong>Validation et limitation</strong>
-                  <p>Entrées contrôlées et routes de connexion / inscription limitées à 5 requêtes par minute.</p>
+                <div><strong>Informations vérifiées</strong>
+                  <p>Les données sont contrôlées avant leur enregistrement, et les tentatives de connexion sont limitées.</p>
                 </div>
               </div>
               <div class="security-item"><span class="shield">✓</span>
-                <div><strong>Contrôle d’accès</strong>
-                  <p>Vérification de l’utilisateur, de l’appartenance acceptée et des droits d’administration.</p>
+                <div><strong>Accès selon le rôle</strong>
+                  <p>Les membres accèdent à leurs espaces. Certaines actions sont réservées à l’administrateur.</p>
                 </div>
               </div>
               <div class="security-item"><span class="shield">✓</span>
-                <div><strong>Connexion sociale</strong>
-                  <p>Google et GitHub ; le callback vérifie l’adresse e-mail communiquée par le fournisseur.</p>
+                <div><strong>Protection des espaces</strong>
+                  <p>Seules les personnes invitées et acceptées peuvent rejoindre un espace partagé.</p>
                 </div>
               </div>
             </div>
-            <aside class="test-panel"><small>Tests PHPUnit présents dans le dépôt</small>
-              <h3>Scénarios couverts par domaine</h3>
+            <aside class="test-panel"><small>Tests automatisés</small>
+              <h3>Les fonctions vérifiées</h3>
               <div class="test-tags">
-                <span>AUTHENTIFICATION</span><span>OAUTH</span><span>TÂCHES</span><span>GROUPES</span><span>ESPACES</span><span>API
-                  HEALTH</span>
+                <span>CONNEXION</span><span>GOOGLE / GITHUB</span><span>TÂCHES</span><span>MEMBRES</span><span>ESPACES</span>
               </div>
-              <p>Le dépôt contient des tests fonctionnels pour ces parcours. Cette présentation décrit leur périmètre ;
-                elle ne constitue pas un compte rendu d’exécution.</p>
+              <p>Des tests vérifient ces fonctions pour aider à repérer les erreurs. Cette page présente leur couverture,
+                pas le résultat d’une exécution.</p>
             </aside>
           </div>
         </div>
@@ -1930,8 +1949,17 @@
         </div>
       </section>
 
+      <section class="slide" data-title="Simulation du site web" aria-roledescription="diapositive"
+        aria-label="Diapositive 11 : Simulation du site web">
+        <div class="slide-inner">
+          <div class="slide-heading">
+            <h2>Simulation du site web</h2>
+          </div>
+        </div>
+      </section>
+
       <section class="slide" data-title="Bilan et conclusion de Taskio" aria-roledescription="diapositive"
-        aria-label="Diapositive 11 : Bilan et conclusion de Taskio">
+        aria-label="Diapositive 12 : Bilan et conclusion de Taskio">
         <div class="slide-inner">
           <div class="slide-heading">
             <p class="eyebrow">08 · Conclusion</p>
@@ -1955,7 +1983,7 @@
     <footer class="bottombar">
       <div class="keyboard-hint">← → NAVIGUER&nbsp;&nbsp; · &nbsp;&nbsp;F PLEIN ÉCRAN</div>
       <div class="progress-track" id="progressTrack" aria-label="Progression de la présentation"></div>
-      <div class="slide-count" id="slideCount" aria-live="polite">01 / 11</div>
+      <div class="slide-count" id="slideCount" aria-live="polite">01 / 12</div>
       <div class="nav-controls">
         <button class="arrow-button" id="previousButton" type="button" aria-label="Diapositive précédente"
           title="Précédente (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
