@@ -1216,10 +1216,24 @@
     }
 
     .conclusion-card {
+      display: grid;
+      width: 100%;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: 14px clamp(28px, 5vw, 64px);
       border-radius: 18px;
       background: #233146;
       color: #f8fafc;
       padding: clamp(25px, 4vw, 45px);
+    }
+
+    .conclusion-card .eyebrow {
+      grid-column: 1 / -1;
+      margin-bottom: 0;
+    }
+
+    .conclusion-layout {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .conclusion-card .eyebrow {
@@ -1231,25 +1245,52 @@
     }
 
     .conclusion-card h3 {
-      max-width: 580px;
-      margin: 0 0 17px;
-      font-size: clamp(28px, 3.8vw, 48px);
+      grid-column: 1;
+      margin: 0;
+      font-size: clamp(28px, 3.2vw, 44px);
       font-weight: 560;
       letter-spacing: -.05em;
-      line-height: 1.05;
+      line-height: 1.1;
     }
 
-    .conclusion-card p {
-      max-width: 560px;
+    .conclusion-points {
+      grid-column: 2;
+      grid-row: 2;
+      display: grid;
+      gap: 14px;
       margin: 0;
+      padding: 0;
       color: #c9d3df;
-      font-size: 13px;
-      line-height: 1.6;
+      font-size: clamp(13px, 1.15vw, 15px);
+      line-height: 1.65;
+      list-style: none;
+    }
+
+    .conclusion-points li {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+    }
+
+    .conclusion-points li::before {
+      display: grid;
+      width: 21px;
+      height: 21px;
+      flex: none;
+      place-items: center;
+      border-radius: 50%;
+      background: rgba(169, 191, 218, .16);
+      color: var(--green);
+      content: "✓";
+      font-size: 11px;
+      font-weight: 700;
     }
 
     .question-card {
       display: flex;
-      min-height: 250px;
+      width: min(100%, 760px);
+      min-height: 300px;
+      align-self: center;
       flex-direction: column;
       justify-content: space-between;
       border: 1px solid var(--line);
@@ -1340,6 +1381,18 @@
 
       .architecture {
         grid-template-columns: 1fr 25px 1fr 25px 1fr;
+      }
+
+      .conclusion-card {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+      }
+
+      .conclusion-card .eyebrow,
+      .conclusion-card h3,
+      .conclusion-points {
+        grid-column: 1;
+        grid-row: auto;
       }
 
       .arch-box {
@@ -1609,8 +1662,8 @@
                 l’application</strong><small>08</small></div>
             <div class="plan-item"><span class="plan-num">05</span><strong>Sécurité et tests</strong><small>09</small>
             </div>
-            <div class="plan-item"><span class="plan-num">06</span><strong>Évolutions, simulation et
-                conclusion</strong><small>10–12</small></div>
+            <div class="plan-item"><span class="plan-num">06</span><strong>Évolutions, simulation, bilan et
+                questions</strong><small>10–13</small></div>
           </div>
         </div>
       </section>
@@ -1953,7 +2006,7 @@
         aria-label="Diapositive 11 : Simulation du site web">
         <div class="slide-inner">
           <div class="slide-heading">
-            <h2>Simulation du site web</h2>
+            <h2>Simulation de l'application web</h2>
           </div>
         </div>
       </section>
@@ -1962,20 +2015,31 @@
         aria-label="Diapositive 12 : Bilan et conclusion de Taskio">
         <div class="slide-inner">
           <div class="slide-heading">
-            <p class="eyebrow">08 · Conclusion</p>
+            <p class="eyebrow">08 · Bilan</p>
             <h2>Bilan du projet Taskio</h2>
           </div>
           <div class="conclusion-layout">
             <article class="conclusion-card">
-              <p class="eyebrow">Bilan</p>
-              <h3>Taskio transforme une liste de tâches en espace de travail partagé.</h3>
-              <p>Le projet met en œuvre un cycle de gestion des tâches, plusieurs vues de suivi, des espaces de groupe
-                et des contrôles d’accès portés par une API Laravel. Les prochaines étapes peuvent enrichir les échanges
-                et la planification avancée.</p>
+              <p class="eyebrow">À retenir</p>
+              <h3>Taskio aide une équipe à organiser ses tâches et à suivre leur avancement.</h3>
+              <ul class="conclusion-points">
+                <li>Créer et classer les tâches.</li>
+                <li>Partager le travail avec ses collaborateurs.</li>
+                <li>Suivre les statuts et les échéances.</li>
+              </ul>
             </article>
-            <aside class="question-card"><span>Merci pour votre attention</span><strong>Questions
-                ?</strong><small>Taskio · Gestion collaborative de tâches</small></aside>
           </div>
+        </div>
+      </section>
+
+      <section class="slide" data-title="Questions" aria-roledescription="diapositive"
+        aria-label="Diapositive 13 : Questions">
+        <div class="slide-inner">
+          <aside class="question-card">
+            <span>Merci pour votre attention</span>
+            <strong>Questions ?</strong>
+            <small>Taskio · Gestion collaborative de tâches</small>
+          </aside>
         </div>
       </section>
     </div>
@@ -1983,7 +2047,7 @@
     <footer class="bottombar">
       <div class="keyboard-hint">← → NAVIGUER&nbsp;&nbsp; · &nbsp;&nbsp;F PLEIN ÉCRAN</div>
       <div class="progress-track" id="progressTrack" aria-label="Progression de la présentation"></div>
-      <div class="slide-count" id="slideCount" aria-live="polite">01 / 12</div>
+      <div class="slide-count" id="slideCount" aria-live="polite">01 / 13</div>
       <div class="nav-controls">
         <button class="arrow-button" id="previousButton" type="button" aria-label="Diapositive précédente"
           title="Précédente (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
