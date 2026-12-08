@@ -163,6 +163,7 @@
   border-bottom: 1px solid #e8eaf1;
   background: #fff;
 }
+.dashboard-topbar .language-toggle { flex: none; }
 .dashboard-breadcrumbs { display: flex; min-width: 0; align-items: center; gap: 10px; color: #9299a9; font-size: 12px; }
 .dashboard-breadcrumbs b { color: #c1c6d1; font-weight: 400; }
 .dashboard-breadcrumbs strong { max-width: 230px; overflow: hidden; color: #566178; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

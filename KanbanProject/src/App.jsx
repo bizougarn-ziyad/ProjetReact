@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import taskioLogo from './assets/logo.png'
 import DashboardPage from './DashboardPage.jsx'
 import { API_BASE_URL, apiRequest, ensureCsrfCookie } from './lib/api'
+import LanguageToggle from './LanguageToggle.jsx'
+import { translate } from './i18n.js'
+import { useLanguage } from './useLanguage.js'
 import './App.css'
 
 const iconPaths = {
@@ -35,8 +38,8 @@ function BrandLogo({ className = 'brand-logo' }) {
   return <img alt="Taskio" className={className} src={taskioLogo} />
 }
 
-function GetStartedLink({ className }) {
-  return <a className={`get-started-link ${className}`} href="/signup">Get Started</a>
+function GetStartedLink({ className, language = 'en' }) {
+  return <a className={`get-started-link ${className}`} href="/signup">{translate(language, 'Get Started')}</a>
 }
 
 const boardColumns = [
@@ -540,10 +543,11 @@ function AuthPage({ isSignup, onNavigate }) {
   )
 }
 
-function LandingPage() {
+function LandingPage({ language, onLanguageChange }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeProductIndex, setActiveProductIndex] = useState(0)
   const activeProduct = productTabs[activeProductIndex]
+  const t = (text) => translate(language, text)
 
   useEffect(() => {
     const revealTargets = document.querySelectorAll('[data-scroll-reveal]')
@@ -586,22 +590,23 @@ function LandingPage() {
         </a>
         <button
           className="mobile-menu-toggle"
-          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          aria-label={t(menuOpen ? 'Close menu' : 'Open menu')}
           aria-expanded={menuOpen}
           aria-controls="primary-navigation"
           onClick={() => setMenuOpen(!menuOpen)}
         >
           <Icon name={menuOpen ? 'close' : 'menu'} />
         </button>
-        <nav className={`main-nav ${menuOpen ? 'nav-open' : ''}`} id="primary-navigation" aria-label="Account navigation">
+        <nav className={`main-nav ${menuOpen ? 'nav-open' : ''}`} id="primary-navigation" aria-label={t('Account navigation')}>
           <div className="mobile-nav-actions">
-            <a className="nav-login" href="/login">Log In</a>
-            <GetStartedLink className="button button-primary" />
+            <a className="nav-login" href="/login">{t('Log In')}</a>
+            <GetStartedLink className="button button-primary" language={language} />
           </div>
         </nav>
         <div className="header-actions">
-          <a className="nav-login" href="/login">Log In</a>
-          <GetStartedLink className="button button-primary header-cta" />
+          <LanguageToggle language={language} onChange={onLanguageChange} />
+          <a className="nav-login" href="/login">{t('Log In')}</a>
+          <GetStartedLink className="button button-primary header-cta" language={language} />
         </div>
       </header>
 
@@ -609,11 +614,11 @@ function LandingPage() {
         <section className="hero-section" id="home">
           <div className="hero-inner">
             <div className="hero-copy page-enter">
-              <h1>Plan projects.<br />Organize tasks.<br />Deliver together.</h1>
-              <p>Manage your projects, assign tasks, and track your team's progress in one collaborative workspace.</p>
+              <h1>{t('Plan projects.')}<br />{t('Organize tasks.')}<br />{t('Deliver together.')}</h1>
+              <p>{t("Manage your projects, assign tasks, and track your team's progress in one collaborative workspace.")}</p>
               <div className="hero-actions">
-                <GetStartedLink className="button button-primary button-large" />
-                <a href="#how-it-works" className="button button-secondary button-large button-static">See How It Works</a>
+                <GetStartedLink className="button button-primary button-large" language={language} />
+                <a href="#how-it-works" className="button button-secondary button-large button-static">{t('See How It Works')}</a>
               </div>
             </div>
             <div className="hero-visual page-enter page-enter-delay">
@@ -625,7 +630,7 @@ function LandingPage() {
         <section className="product-section" id="product" aria-labelledby="product-title">
           <div className="section-shell" data-scroll-reveal>
             <div className="product-heading">
-              <h2 id="product-title">Everything you need to move work forward.</h2>
+              <h2 id="product-title">{t('Everything you need to move work forward.')}</h2>
             </div>
             <div className="product-tabs" role="tablist" aria-label="Taskio product features">
               {productTabs.map((tab, index) => (
@@ -641,7 +646,7 @@ function LandingPage() {
                   tabIndex={activeProductIndex === index ? 0 : -1}
                   type="button"
                 >
-                  {tab.label}
+                  {t(tab.label)}
                 </button>
               ))}
             </div>
@@ -654,8 +659,8 @@ function LandingPage() {
               tabIndex={0}
             >
               <div className="product-copy">
-                <h3>{activeProduct.heading}</h3>
-                <p>{activeProduct.description}</p>
+                <h3>{t(activeProduct.heading)}</h3>
+                <p>{t(activeProduct.description)}</p>
               </div>
               <div className="product-preview">
                 <ProductPreview type={activeProduct.preview} />
@@ -670,14 +675,14 @@ function LandingPage() {
               <TaskDetailsPreview />
             </div>
             <div className="collaboration-copy">
-              <h2 id="collaboration-title">Keep everyone on the same page.</h2>
-              <p>Give every task a clear owner and keep the details your team needs close to the work.</p>
+              <h2 id="collaboration-title">{t('Keep everyone on the same page.')}</h2>
+              <p>{t('Give every task a clear owner and keep the details your team needs close to the work.')}</p>
               <ul>
-                <li>Know who is responsible for every task.</li>
-                <li>Keep progress and deadlines visible.</li>
-                <li>Keep your team's work and conversations organized.</li>
+                <li>{t('Know who is responsible for every task.')}</li>
+                <li>{t('Keep progress and deadlines visible.')}</li>
+                <li>{t("Keep your team's work and conversations organized.")}</li>
               </ul>
-              <GetStartedLink className="text-link" />
+              <GetStartedLink className="text-link" language={language} />
             </div>
           </div>
         </section>
@@ -685,14 +690,14 @@ function LandingPage() {
         <section className="workflow-section" id="how-it-works" aria-labelledby="workflow-title">
           <div className="section-shell" data-scroll-reveal>
             <div className="workflow-heading">
-              <h2 id="workflow-title">From idea to done.</h2>
-              <p>Three clear steps help your team move from a project goal to completed work.</p>
+              <h2 id="workflow-title">{t('From idea to done.')}</h2>
+              <p>{t('Three clear steps help your team move from a project goal to completed work.')}</p>
             </div>
             <ol className="workflow-timeline">
               {workflowSteps.map((step, index) => (
                 <li className="workflow-step" key={step.title}>
                   <span className="workflow-number">0{index + 1}</span>
-                  <div className="workflow-copy"><h3>{step.title}</h3><p>{step.description}</p></div>
+                  <div className="workflow-copy"><h3>{t(step.title)}</h3><p>{t(step.description)}</p></div>
                 </li>
               ))}
             </ol>
@@ -701,9 +706,9 @@ function LandingPage() {
 
         <section className="final-cta" aria-labelledby="final-cta-title">
           <div className="section-shell final-cta-inner" data-scroll-reveal>
-            <h2 id="final-cta-title">Your next project starts here.</h2>
+            <h2 id="final-cta-title">{t('Your next project starts here.')}</h2>
             <div className="final-cta-actions">
-              <GetStartedLink className="button button-primary button-large" />
+              <GetStartedLink className="button button-primary button-large" language={language} />
             </div>
           </div>
         </section>
@@ -714,12 +719,12 @@ function LandingPage() {
           <div className="footer-main">
             <div className="footer-brand">
               <a className="wordmark" href="#home"><BrandLogo /></a>
-              <p>Projects, tasks, and teamwork in one workspace.</p>
+              <p>{t('Projects, tasks, and teamwork in one workspace.')}</p>
             </div>
             <nav className="footer-links" aria-label="Footer navigation">
-              <span className="footer-links-label">Explore</span>
-              <a href="#product">Product</a>
-              <a href="#how-it-works">How It Works</a>
+              <span className="footer-links-label">{t('Explore')}</span>
+              <a href="#product">{t('Projects')}</a>
+              <a href="#how-it-works">{t('How It Works')}</a>
             </nav>
           </div>
         </div>
@@ -729,8 +734,14 @@ function LandingPage() {
 }
 
 function App() {
+  const [language, changeLanguage] = useLanguage()
   const [location, setLocation] = useState(() => `${window.location.pathname.replace(/\/+$/, '') || '/'}${window.location.search}`)
   const pathname = location.split('?')[0]
+
+  useEffect(() => {
+    document.documentElement.lang = language
+    document.title = translate(language, 'Taskio — Plan projects, organize tasks, deliver together')
+  }, [language])
 
   useEffect(() => {
     const handlePopState = () => setLocation(`${window.location.pathname.replace(/\/+$/, '') || '/'}${window.location.search}`)
@@ -761,10 +772,10 @@ function App() {
     const routeParams = new URLSearchParams(location.slice(pathname.length))
     const routeWorkspace = routeParams.get('group_id') || (routeParams.get('workspace') === 'personal' ? 'personal' : '')
     const initialView = pathname === '/dashboard/summary' ? 'summary' : pathname === '/dashboard/schedule' ? 'schedule' : 'board'
-    return <DashboardPage initialView={initialView} onNavigate={navigateDashboard} routeWorkspace={routeWorkspace} />
+    return <DashboardPage initialView={initialView} language={language} onLanguageChange={changeLanguage} onNavigate={navigateDashboard} routeWorkspace={routeWorkspace} />
   }
 
-  return <LandingPage />
+  return <LandingPage language={language} onLanguageChange={changeLanguage} />
 }
 
 export default App
